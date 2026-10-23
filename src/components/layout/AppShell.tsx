@@ -1,0 +1,619 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Bell,
+  Settings,
+  Lock,
+  Search,
+  Menu,
+  X,
+  LogOut,
+  Sun,
+  Moon,
+  CheckCircle2,
+  AlertCircle,
+  HelpCircle,
+  ChevronDown,
+} from 'lucide-react';
+import { useERP } from '../../context/ERPContext.tsx';
+import { AureviaMark } from '../ui/AureviaMark.tsx';
+import { Sidebar, getRoleNavigationItems } from './Sidebar.tsx';
+import { AdminPortal } from '../portals/AdminPortal.tsx';
+import { TeacherPortal } from '../portals/TeacherPortal.tsx';
+import { StudentPortal } from '../portals/StudentPortal.tsx';
+
+export const AppShell: React.FC = () => {
+  const {
+    currentUser,
+    state,
+    logout,
+    mutate,
+    darkMode,
+    toggleDarkMode,
+    toasts,
+    removeToast,
+  } = useERP();
+
+  const [activeTab, setActiveTab] = useState('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Global search state
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [selectedSearchIdx, setSelectedSearchIdx] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Header dropdowns
+  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+
+  const unreadNotifCount = useMemo(
+    () =>
+      state.notifications.filter((n) => n.userId === currentUser?.id && !n.isRead).length,
+    [state.notifications, currentUser?.id]
+  );
+
+  const pendingApprovalsCount = useMemo(() => {
+    if (currentUser?.role !== 'Admin') return 0;
+    return state.assessments.filter((a) => a.workflowStatus === 'Submitted').length;
+  }, [state.assessments, currentUser?.role]);
+
+  const openFeedbackCount = useMemo(() => {
+    if (currentUser?.role !== 'Admin') return 0;
+    return state.feedbackSubmissions.filter(
+      (f) => f.status === 'Submitted' || f.status === 'Under Review'
+    ).length;
+  }, [state.feedbackSubmissions, currentUser?.role]);
+
+  const navItems = useMemo(
+    () =>
+      getRoleNavigationItems(currentUser?.role || 'Student', {
+        unreadNotifications: unreadNotifCount,
+        pendingApprovals: pendingApprovalsCount,
+        openFeedback: openFeedbackCount,
+      }),
+    [currentUser?.role, unreadNotifCount, pendingApprovalsCount, openFeedbackCount]
+  );
+
+  const activeNavObj = navItems.find((n) => n.id === activeTab) || navItems[0];
+
+  // Keyboard shortcut Cmd+K / Ctrl+K to activate global search
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchExpanded(true);
+        setTimeout(() => searchInputRef.current?.focus(), 20);
+      } else if (e.key === 'Escape') {
+        setSearchExpanded(false);
+        setGlobalSearch('');
+        setNotifPopoverOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Global search results scoped strictly to the user's authorized state
+  const searchResults = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return [];
+    const results: Array<{ label: string; sub: string; tab: string }> = [];
+
+    navItems.forEach((item) => {
+      if (
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q)
+      ) {
+        results.push({ label: item.label, sub: `${item.group} Module`, tab: item.id });
+      }
+    });
+
+    if (currentUser?.role === 'Admin' || currentUser?.role === 'Teacher') {
+      state.studentProfiles.forEach((sp) => {
+        const u = state.users.find((usr) => usr.id === sp.userId);
+        if (
+          u?.fullName.toLowerCase().includes(q) ||
+          sp.admissionNo.toLowerCase().includes(q) ||
+          sp.rollNo.toLowerCase().includes(q)
+        ) {
+          results.push({
+            label: `${u?.fullName} (${sp.admissionNo})`,
+            sub: 'Student Record',
+            tab: currentUser.role === 'Admin' ? 'student-profiles' : 'my-classes',
+          });
+        }
+      });
+    }
+
+    if (currentUser?.role === 'Admin') {
+      state.teacherProfiles.forEach((tp) => {
+        const u = state.users.find((usr) => usr.id === tp.userId);
+        if (
+          u?.fullName.toLowerCase().includes(q) ||
+          tp.employeeCode.toLowerCase().includes(q) ||
+          tp.department.toLowerCase().includes(q)
+        ) {
+          results.push({
+            label: `${u?.fullName} (${tp.employeeCode})`,
+            sub: `Faculty · ${tp.department}`,
+            tab: 'users',
+          });
+        }
+      });
+    }
+
+    state.classes.forEach((cls) => {
+      if (cls.name.toLowerCase().includes(q) || cls.code.toLowerCase().includes(q)) {
+        results.push({
+          label: `${cls.name} (${cls.code})`,
+          sub: 'Academic Class',
+          tab:
+            currentUser?.role === 'Admin'
+              ? 'academics'
+              : currentUser?.role === 'Teacher'
+                ? 'my-classes'
+                : 'overview',
+        });
+      }
+    });
+
+    state.feeChallans.forEach((c) => {
+      if (c.challanNo.toLowerCase().includes(q) || c.feePeriod.toLowerCase().includes(q)) {
+        results.push({
+          label: `${c.challanNo} — ${c.feePeriod}`,
+          sub: `Challan · ${c.status}`,
+          tab: currentUser?.role === 'Admin' ? 'finance' : 'challans',
+        });
+      }
+    });
+
+    return results.slice(0, 8);
+  }, [globalSearch, navItems, state, currentUser]);
+
+  const currentAcademicYear =
+    state.academicYears.find((y) => y.isCurrent) || state.academicYears[0];
+
+  const handleAcademicYearChange = async (yearId: string) => {
+    if (currentUser?.role === 'Admin') {
+      await mutate('SET_CURRENT_ACADEMIC_YEAR', { yearId });
+    }
+  };
+
+  const recentNotifications = useMemo(
+    () =>
+      state.notifications
+        .filter((n) => n.userId === currentUser?.id)
+        .slice(0, 5),
+    [state.notifications, currentUser?.id]
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 flex">
+      <Sidebar
+        schoolName={state.schoolSettings.name}
+        schoolCode={state.schoolSettings.code}
+        userRole={currentUser?.role || 'Student'}
+        userFullName={currentUser?.fullName || 'User'}
+        userEmail={currentUser?.email || ''}
+        academicYears={state.academicYears}
+        currentAcademicYear={currentAcademicYear}
+        onAcademicYearChange={handleAcademicYearChange}
+        navItems={navItems}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onLogout={logout}
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Navigation Bar */}
+        <header className="h-16 bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 no-print">
+          {/* Left: Mobile Drawer Trigger + Breadcrumbs & Current Page Title */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+              aria-label="Open Navigation Drawer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 text-xs sm:text-sm truncate">
+              <span className="font-medium text-[#64748B] dark:text-slate-400 hidden sm:inline">
+                {state.schoolSettings.name}
+              </span>
+              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
+              <span className="font-medium text-[#64748B] dark:text-slate-400 hidden md:inline">
+                {currentUser?.role} Portal
+              </span>
+              <span className="text-slate-300 dark:text-slate-700 hidden md:inline">/</span>
+              <span className="font-semibold text-[#0F172A] dark:text-white truncate">
+                {activeNavObj?.label}
+              </span>
+            </div>
+          </div>
+
+          {/* Center/Right: Expandable Global Search + Notifications + Theme + Support + Profile */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Compact Search Control that Expands when Activated */}
+            <div
+              className={`relative transition-all duration-200 ${
+                searchExpanded ? 'w-64 sm:w-80 md:w-96' : 'w-44 sm:w-60'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={globalSearch}
+                onFocus={() => setSearchExpanded(true)}
+                onBlur={() => {
+                  setTimeout(() => setSearchExpanded(false), 180);
+                }}
+                onChange={(e) => {
+                  setGlobalSearch(e.target.value);
+                  setSelectedSearchIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (searchResults.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSelectedSearchIdx((prev) => (prev + 1) % searchResults.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSelectedSearchIdx((prev) =>
+                      prev - 1 < 0 ? searchResults.length - 1 : prev - 1
+                    );
+                  } else if (e.key === 'Enter' && searchResults[selectedSearchIdx]) {
+                    e.preventDefault();
+                    setActiveTab(searchResults[selectedSearchIdx].tab);
+                    setGlobalSearch('');
+                    setSearchExpanded(false);
+                  }
+                }}
+                placeholder="Search students, classes, or pages..."
+                className="w-full pl-8 pr-12 py-1.5 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#315EFB]"
+              />
+              <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 pointer-events-none">
+                ⌘K
+              </span>
+
+              {globalSearch.trim().length > 0 && (
+                <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl shadow-lg overflow-hidden z-50">
+                  <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 text-[10px] font-medium text-slate-500 flex items-center justify-between">
+                    <span>Search Results</span>
+                    <span className="font-mono">↑↓ to select · ↵ to open</span>
+                  </div>
+                  {searchResults.length === 0 ? (
+                    <div className="px-3.5 py-4 text-xs text-slate-500 text-center">
+                      No matching records found. Try searching by name, ID, or page title.
+                    </div>
+                  ) : (
+                    searchResults.map((res, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onMouseDown={() => {
+                          setActiveTab(res.tab);
+                          setGlobalSearch('');
+                          setSearchExpanded(false);
+                        }}
+                        className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between border-b last:border-b-0 border-slate-100 dark:border-slate-800 cursor-pointer ${
+                          idx === selectedSearchIdx
+                            ? 'bg-blue-50/80 dark:bg-slate-800 text-[#315EFB] dark:text-blue-400'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        <span className="font-medium truncate">{res.label}</span>
+                        <span className="text-[11px] text-slate-400 ml-2 shrink-0">{res.sub}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Help & Institutional Support Trigger */}
+            <button
+              onClick={() => setHelpModalOpen(true)}
+              className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer hidden sm:inline-flex"
+              aria-label="Help & Support"
+              title="Help & Support"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+
+            {/* Theme Toggle */}
+            <button
+              onClick={toggleDarkMode}
+              className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+              aria-label="Toggle Dark Mode"
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {/* Notifications Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setNotifPopoverOpen(!notifPopoverOpen);
+                  setProfileMenuOpen(false);
+                }}
+                className="relative p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                aria-label="Notifications"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#315EFB] text-white font-mono text-[10px] font-bold rounded-md flex items-center justify-center">
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </button>
+
+              {notifPopoverOpen && (
+                <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden z-50">
+                  <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      Notifications ({unreadNotifCount} unread)
+                    </span>
+                    <button
+                      onClick={() => {
+                        mutate('MARK_ALL_NOTIFICATIONS_READ', {});
+                      }}
+                      className="text-[11px] font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                    >
+                      Mark all read
+                    </button>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                    {recentNotifications.length === 0 ? (
+                      <div className="p-5 text-center text-xs text-slate-500">
+                        You are all caught up.
+                      </div>
+                    ) : (
+                      recentNotifications.map((n) => (
+                        <button
+                          key={n.id}
+                          onClick={() => {
+                            mutate('MARK_NOTIFICATION_READ', { notificationId: n.id });
+                            setNotifPopoverOpen(false);
+                            setActiveTab('notifications');
+                          }}
+                          className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer ${
+                            !n.isRead ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-white truncate">
+                              {n.title}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                              {n.createdAt.slice(0, 10)}
+                            </span>
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                            {n.message}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  <div className="p-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40">
+                    <button
+                      onClick={() => {
+                        setNotifPopoverOpen(false);
+                        setActiveTab('notifications');
+                      }}
+                      className="w-full py-1.5 text-center text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                    >
+                      View All Notifications →
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+
+            {/* User Avatar & Profile Dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setProfileMenuOpen(!profileMenuOpen);
+                  setNotifPopoverOpen(false);
+                }}
+                className="flex items-center gap-2.5 text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <div className="w-7 h-7 rounded-lg bg-[#172554] dark:bg-[#315EFB] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                  {currentUser?.fullName.charAt(0) || 'U'}
+                </div>
+                <div className="hidden sm:block text-xs">
+                  <div className="font-semibold text-slate-900 dark:text-white leading-none">
+                    {currentUser?.fullName}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">{currentUser?.role}</div>
+                </div>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
+              </button>
+
+              {profileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-60 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-xl overflow-hidden z-50 py-1.5 text-xs">
+                  <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      {currentUser?.fullName}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
+                      {currentUser?.email}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setActiveTab(currentUser?.role === 'Student' ? 'settings' : 'security');
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Password &amp; Security</span>
+                  </button>
+                  {currentUser?.role === 'Admin' && (
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setActiveTab('school-settings');
+                      }}
+                      className="w-full text-left px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-400" />
+                      <span>School Settings</span>
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <button
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      logout();
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 dark:text-red-400 flex items-center gap-2.5 font-medium cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Portal Workspace */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${currentUser?.role || 'guest'}-${activeTab}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+            >
+              {currentUser?.role === 'Admin' && (
+                <AdminPortal activeTab={activeTab} setActiveTab={setActiveTab} />
+              )}
+              {currentUser?.role === 'Teacher' && (
+                <TeacherPortal activeTab={activeTab} setActiveTab={setActiveTab} />
+              )}
+              {currentUser?.role === 'Student' && (
+                <StudentPortal activeTab={activeTab} setActiveTab={setActiveTab} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        {/* Quiet Institutional Footer */}
+        <footer className="px-6 py-4 border-t border-[#E2E8F0] dark:border-slate-800 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2 no-print">
+          <span>
+            © 2026 {state.schoolSettings.name} · {state.schoolSettings.motto}
+          </span>
+          <span className="font-mono text-[11px]">
+            Signed in as {currentUser?.email}
+          </span>
+        </footer>
+      </div>
+
+      {/* Help & Support Modal */}
+      {helpModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <AureviaMark size="sm" variant="brand" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {state.schoolSettings.name} Support &amp; Shortcuts
+                  </h3>
+                  <p className="text-[11px] text-slate-500">Institutional Help Desk</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setHelpModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-1.5">
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  Keyboard Navigation
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Activate Global Search</span>
+                  <kbd className="px-2 py-0.5 font-mono text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded">
+                    ⌘K / Ctrl+K
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Dismiss Modals / Search</span>
+                  <kbd className="px-2 py-0.5 font-mono text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded">
+                    Esc
+                  </kbd>
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  Registrar &amp; Finance Contact
+                </div>
+                <div>Email: {state.schoolSettings.email}</div>
+                <div>Phone: {state.schoolSettings.phone}</div>
+                <div>Campus: {state.schoolSettings.address}</div>
+              </div>
+            </div>
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => setHelpModalOpen(false)}
+                className="px-4 py-2 bg-[#315EFB] hover:bg-[#254EDB] text-white text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification Stack */}
+      <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none no-print">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="pointer-events-auto bg-[#172554] text-white border border-white/15 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3 text-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              {t.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <div className="font-semibold">{t.title}</div>
+                <div className="text-slate-300 mt-0.5">{t.message}</div>
+              </div>
+            </div>
+            <button
+              onClick={() => removeToast(t.id)}
+              className="text-slate-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};

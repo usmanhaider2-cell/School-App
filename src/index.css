@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    /* Aurevia Education Design System Tokens */
+    --bg-canvas: #F6F8FC;
+    --bg-surface: #FFFFFF;
+    --color-brand-navy: #172554;
+    --color-interactive-blue: #315EFB;
+    --color-accent-violet: #7467F0;
+    --color-text-primary: #0F172A;
+    --color-text-secondary: #475569;
+    --color-border-subtle: #E2E8F0;
+  }
+
+  .dark {
+    --bg-canvas: #090D16;
+    --bg-surface: #111827;
+    --color-brand-navy: #1E293B;
+    --color-interactive-blue: #4F75FF;
+    --color-accent-violet: #8B80F9;
+    --color-text-primary: #F8FAFC;
+    --color-text-secondary: #94A3B8;
+    --color-border-subtle: #1E293B;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--color-text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

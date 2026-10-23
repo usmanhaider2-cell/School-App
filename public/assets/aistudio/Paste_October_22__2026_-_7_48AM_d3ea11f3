@@ -1,0 +1,953 @@
+# ROLE AND PROJECT OBJECTIVE
+
+Act as a world-class SaaS product designer, senior UI/UX architect, frontend engineer, backend engineer, and database architect. Build a premium, production-minded School Management System web application with three role-based portals: Admin, Teacher, and Student.
+
+The goal is to create a beautiful, modern, highly responsive, secure, and easy-to-use web application that immediately impresses school owners, administrators, teachers, students, and parents who may eventually receive student reports.
+
+Do not create a simple landing page, static dashboard mockup, or collection of disconnected screens. Build a complete, connected application with working navigation, functional forms, realistic school data, role-specific permissions, proper data relationships, and reliable CRUD operations.
+
+Prioritize five things equally:
+
+1. Exceptional UI design and visual appeal.
+2. Complete functionality across all three dashboards.
+3. Accurate, consistent, and secure data management.
+4. Fast performance and smooth interactions.
+5. A responsive, accessible experience across desktop, tablet, and mobile.
+
+# 1. PRODUCT DESIGN DIRECTION
+
+Create a premium education technology product with a refined, modern SaaS dashboard aesthetic.
+
+The application should feel like a combination of a high-quality school ERP, a modern analytics dashboard, and an enterprise administration platform.
+
+## Visual identity
+
+- Use a clean, light interface as the primary theme.
+- Use deep navy or blue for primary navigation and important actions.
+- Use tasteful violet or indigo accents for selected elements and highlights.
+- Use soft neutral backgrounds, white content surfaces, subtle borders, and restrained shadows.
+- Use green for successful operations, amber for warnings, and red for errors or overdue payments.
+- Use consistent typography, preferably Inter, Geist, or a similarly readable modern sans-serif font.
+- Use a consistent spacing system, balanced layouts, generous whitespace, and carefully aligned content.
+- Use rounded cards with restrained corner radii, approximately 12–16 px.
+- Use clean line icons from a consistent icon library.
+- Use subtle transitions, animated chart loading, elegant dropdowns, polished modals, and smooth sidebar interactions.
+- Support an optional dark mode without compromising contrast or readability.
+
+Avoid excessive gradients, oversized empty cards, unnecessary glass effects, cartoon graphics, emoji-based icons, distracting animations, and generic template-like layouts.
+
+The finished interface must look intentionally designed for a real school rather than generated from a generic dashboard template.
+
+## Application shell
+
+Build a shared application shell with:
+
+- A collapsible left sidebar.
+- A school logo, school name, and academic year indicator.
+- Role-specific navigation.
+- A top navigation bar with a global search field.
+- A notification center with unread counts.
+- A contextual page title and breadcrumb.
+- A user profile menu with account settings and secure logout.
+- A responsive mobile navigation drawer.
+- A consistent page content width and spacing system.
+- Helpful empty states, loading skeletons, confirmation dialogs, and error messages.
+
+The active navigation item must be clearly highlighted. The sidebar must never display modules that the current user is not authorized to access.
+
+Use realistic demo school branding, such as "Northstar Academy", but make the school name, logo, academic year, and branding configurable by an authorized administrator.
+
+# 2. AUTHENTICATION AND ROLE-BASED ACCESS
+
+Create a polished login screen with:
+
+- School logo and name.
+- Email or username field.
+- Password field with show/hide control.
+- Remember-me option where appropriate.
+- Password reset workflow.
+- Form validation and clear error messages.
+- Loading state during authentication.
+- Secure logout.
+- Session expiration handling.
+- Optional multi-factor authentication support if available in the chosen authentication stack.
+
+After login, route users to the correct dashboard according to their assigned role.
+
+Support three primary roles:
+
+1. Admin.
+2. Teacher.
+3. Student.
+
+Implement authorization on the backend, not merely by hiding frontend buttons. Users must never be able to access restricted records by changing URLs or API requests.
+
+Allow administrators to assign additional permissions where appropriate. A teacher must only access assigned classes and authorized student information. A student must only access their own academic and fee records.
+
+Never store plain-text passwords. Use a trusted authentication provider or secure password hashing, and enforce appropriate session and account security.
+
+# 3. ADMIN PANEL — COMPLETE SCHOOL CONTROL
+
+Create a comprehensive Admin Dashboard that gives school administrators a clear overview of the entire institution.
+
+## A. Admin overview dashboard
+
+At the top, show a personalized welcome message, current academic year, date, and relevant quick actions.
+
+Display KPI cards for:
+
+- Total students.
+- Total teachers and staff.
+- Total active classes.
+- Subjects offered.
+- Today's attendance percentage.
+- Fees collected this month.
+- Outstanding fee balance.
+- Outstanding fines.
+
+Use meaningful icons, clearly formatted values, comparison indicators where historical data exists, and small charts only when they provide useful information.
+
+Include:
+
+- Student enrollment trends.
+- Attendance trends.
+- Fee collection versus outstanding fees.
+- Class-wise student distribution.
+- Recent administrative activity.
+- Recent announcements.
+- Upcoming examinations or academic events.
+- Important alerts requiring administrator attention.
+
+Every chart must use actual application data. Dashboard figures must be calculated from the underlying records, not manually typed into static cards.
+
+## B. User and account management
+
+Create a complete user management module.
+
+Allow authorized administrators to:
+
+- Create student accounts.
+- Create teacher accounts.
+- Edit user details.
+- Activate or deactivate accounts.
+- Archive records where appropriate.
+- Search, filter, sort, and paginate user lists.
+- Assign roles and permissions.
+- Assign students to classes and sections.
+- Assign teachers to classes and subjects.
+- Reset passwords through a secure workflow.
+- Send account invitations or password-reset links.
+- View account status and last login where available.
+- Import users through validated CSV files.
+- Export authorized user lists.
+
+Use separate, well-organized student and teacher forms.
+
+Student fields should include admission number, full name, date of birth, class, section, contact information, guardian details, admission date, and account status.
+
+Teacher fields should include employee ID, full name, email, contact information, qualifications if required, assigned subjects, assigned classes, joining date, and account status.
+
+Use unique admission numbers, employee IDs, and account identifiers. Validate duplicates before saving.
+
+Do not permanently delete academic or financial records merely because a user account is deactivated.
+
+## C. Classes, sections, and subjects
+
+Build a complete academic structure management module.
+
+Administrators must be able to:
+
+- Create, edit, archive, and view classes.
+- Create sections within classes.
+- Add and manage subjects.
+- Assign teachers to subjects.
+- Assign subjects to classes.
+- Assign students to classes and sections.
+- View class strength and class rosters.
+- Detect duplicate assignments and conflicting configurations.
+- Transfer students between sections or classes with an appropriate history.
+- Manage academic years and terms.
+
+Display classes as clean cards or a searchable table with class name, section count, student count, assigned teachers, and status.
+
+Prevent invalid assignments and preserve historical enrollment data for previous academic years.
+
+## D. Attendance monitoring
+
+Provide an institution-wide attendance module.
+
+Administrators should be able to:
+
+- View attendance by date, class, section, teacher, and student.
+- Filter attendance by present, absent, late, and approved leave.
+- Review attendance summaries.
+- Identify students with low attendance.
+- Correct attendance records when authorized.
+- View attendance amendment history.
+- Export attendance reports.
+- Review teacher attendance if the school uses staff attendance.
+
+Show attendance percentages, daily trends, and class-wise comparisons.
+
+Use a consistent attendance status system and define how approved leave affects attendance calculations.
+
+## E. Marks and examination management
+
+Administrators should be able to:
+
+- Create examinations and assessment periods.
+- Configure subjects, classes, maximum marks, and grading rules.
+- Review teacher-submitted marks.
+- Approve, return, or lock assessment results.
+- View student performance across subjects.
+- Generate class-wise and student-wise reports.
+- Export results and generate printable report cards.
+- Track missing marks and incomplete assessments.
+
+Validate that obtained marks cannot exceed maximum marks. Support decimal marks only if the configured grading policy permits them.
+
+Maintain a history of approved results and record authorized changes.
+
+## F. Fees, challans, and fines
+
+Build a reliable fee management interface.
+
+Administrators must be able to:
+
+- Configure fee structures.
+- Assign fees by class, student, or academic period.
+- Generate individual and bulk fee challans.
+- Set due dates.
+- Record payments.
+- Record partial payments.
+- Track unpaid and overdue balances.
+- Apply authorized concessions, scholarships, and discounts.
+- Add fines with a clear reason and due date.
+- Waive or reverse charges with authorization and an audit trail.
+- View payment history and outstanding balances.
+- Print or download fee challans and receipts.
+- Export financial reports.
+
+Each challan should contain:
+
+- School name and logo.
+- Student name and admission number.
+- Class and section.
+- Challan number.
+- Fee period.
+- Itemized charges.
+- Discounts and fines.
+- Total amount due.
+- Amount paid.
+- Remaining balance.
+- Due date.
+- Payment status.
+- Payment instructions.
+
+Support clear statuses such as Draft, Issued, Partially Paid, Paid, Overdue, and Cancelled.
+
+Calculate balances from recorded transactions. Never allow a payment to be silently overwritten or duplicated. Use transaction-safe payment recording and retain a complete financial history.
+
+Do not claim that online payments are available unless a real payment gateway has been configured.
+
+## G. Feedback management and permissions
+
+Create a feedback center where administrators can:
+
+- View submitted feedback.
+- Filter feedback by category, date, and status.
+- Read the complete message.
+- Mark feedback as reviewed or resolved.
+- Respond where the application supports responses.
+- Assign visibility and handling permissions.
+- Restrict sensitive feedback to authorized staff.
+- Track the status and resolution history.
+
+Students should be able to submit private feedback without exposing it to other students.
+
+Teachers should only access feedback they are authorized to view. Administrators must be able to configure access rules without making confidential messages publicly visible.
+
+## H. Student profiles
+
+Create detailed student profile pages with clearly separated tabs:
+
+- Overview.
+- Personal information.
+- Guardian information.
+- Enrollment history.
+- Class and section.
+- Attendance.
+- Examination results.
+- Fee challans and payment history.
+- Fines and outstanding balances.
+- Announcements relevant to the student.
+- Feedback history where authorized.
+- Account status.
+
+Display useful summaries at the top of the profile.
+
+Protect personal information and restrict sensitive details to authorized users.
+
+## I. Announcements and notifications
+
+Allow authorized administrators to:
+
+- Create announcements.
+- Edit or archive announcements.
+- Schedule publication where supported.
+- Select target audiences: all users, teachers, students, or specific classes.
+- Set publication and expiry dates.
+- Pin important announcements.
+- Preview announcements before publishing.
+- Track publication status.
+
+Create in-app notifications for relevant events, such as new announcements, published marks, issued challans, due-date reminders, password resets, and account updates.
+
+Use email or push notifications only when the required service has been configured.
+
+# 4. TEACHER PANEL — CLASSROOM AND ACADEMIC WORK
+
+Create a dedicated Teacher Dashboard focused on daily classroom tasks.
+
+Teachers must see only the classes, subjects, and student records they are authorized to access.
+
+## A. Teacher overview dashboard
+
+Display:
+
+- Assigned classes.
+- Assigned subjects.
+- Today's teaching schedule, if configured.
+- Classes requiring attendance.
+- Pending assessments.
+- Recently submitted marks.
+- Upcoming examinations.
+- Recent announcements.
+- Important reminders.
+
+Include clear shortcuts for taking attendance, uploading marks, creating announcements, and opening assigned classes.
+
+## B. My classes
+
+Create a dedicated class management page.
+
+Teachers should be able to:
+
+- View their assigned classes.
+- Open a class roster.
+- View enrolled students.
+- Filter and search student lists.
+- View assigned subjects.
+- Access class attendance.
+- Access authorized assessment records.
+- View class-specific announcements and assignments.
+
+Show the class name, section, subject, student count, and relevant academic information.
+
+Do not allow teachers to change class assignments or access unassigned classes unless an administrator grants permission.
+
+## C. Attendance recording
+
+Build a fast, user-friendly attendance interface optimized for classroom use.
+
+Teachers must be able to:
+
+- Select an assigned class and date.
+- Load the enrolled student list.
+- Mark students Present, Absent, Late, or On Approved Leave.
+- Mark all present and adjust individual exceptions.
+- Add optional remarks where permitted.
+- Save attendance.
+- Edit attendance within the school's permitted editing window.
+- View previous attendance records.
+- Review attendance totals and percentages.
+
+Include a clear save button, validation, success feedback, and protection against accidental duplicate submissions.
+
+Prevent duplicate attendance entries for the same student, class session, and date.
+
+Clearly show whether attendance is Draft, Saved, or Finalized.
+
+## D. Marks, quizzes, assignments, and evaluations
+
+Allow teachers to:
+
+- View assigned subjects and classes.
+- Create quizzes and assignments.
+- Configure assessment titles, dates, maximum marks, and instructions.
+- Enter student marks in a spreadsheet-style table.
+- Save drafts.
+- Validate marks before submission.
+- Submit marks for administrative approval if enabled.
+- Edit results according to the school's permission rules.
+- Add private teacher remarks or student evaluations.
+- View previous assessment results.
+- Track missing or unsubmitted marks.
+
+The marks entry interface should support keyboard navigation, clear validation, and efficient entry for large classes.
+
+Prevent marks greater than the configured maximum. Lock finalized assessments unless an authorized correction workflow is used.
+
+## E. Announcements and academic communication
+
+Teachers should be able to create announcements for their assigned classes, subject to school policy.
+
+Include:
+
+- Announcement title.
+- Message.
+- Target class or section.
+- Publication date.
+- Optional expiry date.
+- Draft and published states.
+- Edit history where appropriate.
+
+Allow teachers to create assignment announcements and reminders.
+
+Clearly distinguish teacher-created announcements from school-wide administrative announcements.
+
+## F. Student evaluation and remarks
+
+Provide an evaluation interface where teachers can add:
+
+- Academic progress notes.
+- Strengths and areas for improvement.
+- Assessment-related remarks.
+- Participation observations.
+- Relevant behavioral or classroom notes, where school policy permits.
+
+Separate private internal remarks from feedback visible to students or guardians.
+
+Display author, date, and update history. Restrict editing to authorized users.
+
+## G. Authorized fee information
+
+Teachers may view limited fee-related information only when the administrator has explicitly granted permission.
+
+For example, an authorized teacher might see whether a student has a fee-related restriction or a simple payment status.
+
+Do not display full payment histories, guardian financial details, or sensitive financial information by default.
+
+# 5. STUDENT PANEL — PERSONAL ACADEMIC EXPERIENCE
+
+Create a welcoming, modern student dashboard that feels simple, organized, and motivating.
+
+Students must only see their own academic records, personal fee information, and authorized announcements.
+
+## A. Student overview dashboard
+
+Display:
+
+- A personalized welcome message.
+- Student name, class, and section.
+- Attendance percentage.
+- Latest published academic results.
+- Upcoming assignments.
+- Upcoming examinations.
+- Unread announcements.
+- Outstanding fee balance, if permitted.
+- Next fee due date.
+- Recent academic activity.
+
+Use compact cards and clear visual hierarchy. Make important information easy to understand at a glance.
+
+## B. My profile
+
+Students should be able to view their authorized profile details, including:
+
+- Full name.
+- Admission number.
+- Class and section.
+- Academic year.
+- Contact information.
+- Guardian information where appropriate.
+- Account details.
+
+Allow students to update only approved fields. Sensitive changes, such as admission details or class placement, must require administrator action.
+
+## C. Attendance and attendance percentage
+
+Students should be able to:
+
+- View attendance by date.
+- See present, absent, late, and approved-leave records.
+- View attendance percentages.
+- Filter records by month or academic period.
+- Review class attendance summaries applicable to them.
+
+Calculate attendance from official attendance records using a consistent school policy.
+
+Show clear explanations of attendance percentages and distinguish approved leave from absence where the school's rules require it.
+
+## D. Marks and academic results
+
+Create an academic results page featuring:
+
+- Published examination results.
+- Subject-wise marks.
+- Maximum marks.
+- Obtained marks.
+- Percentage or grade according to the school's grading rules.
+- Assessment dates.
+- Teacher remarks where marked visible.
+- Previous examination results.
+- Downloadable or printable report cards where available.
+
+Never expose draft or unapproved marks to students.
+
+Display clear empty states when results have not yet been published.
+
+## E. Fee challans and fines
+
+Create a personal fee center.
+
+Students should be able to:
+
+- View issued fee challans.
+- View the amount due.
+- View due dates.
+- View payment status.
+- View recorded payments.
+- Download or print challans.
+- Download receipts when available.
+- View fines and their recorded reasons.
+- View outstanding balances.
+- Review historical fee records.
+
+Show clear totals for the current balance, overdue amount, and upcoming payment obligations.
+
+Keep financial calculations consistent with the administrator's fee records.
+
+Do not show the records of other students. Do not provide payment buttons that imply a functioning payment gateway unless one is configured.
+
+## F. Announcements and upcoming assignments
+
+Create a chronological announcements feed.
+
+Students should be able to:
+
+- View school-wide announcements.
+- View announcements targeted to their class.
+- View teacher announcements for their assigned classes.
+- See publication dates and expiry information.
+- Mark announcements as read.
+- View upcoming assignments and assessment dates.
+- Open announcement details.
+
+Prioritize unread and upcoming items without overwhelming the dashboard.
+
+## G. Private feedback
+
+Provide a confidential feedback form.
+
+Students should be able to:
+
+- Select a feedback category.
+- Enter a subject and message.
+- Submit feedback privately.
+- View their own submitted feedback history.
+- View the status of their submissions.
+- Read authorized replies, if the school enables replies.
+
+Show a clear privacy notice explaining which authorized staff members can access feedback.
+
+Validate form inputs and provide a confirmation after a successful submission. Do not expose one student's feedback to another student.
+
+## H. Account and password settings
+
+Allow students to:
+
+- Change their password securely.
+- View basic account information.
+- Manage available notification preferences.
+- Log out securely.
+
+Require appropriate verification when changing passwords. Do not display the existing password anywhere.
+
+# 6. COMPLETE NAVIGATION STRUCTURE
+
+Use the following information architecture.
+
+**Authentication**
+- Login.
+- Forgot Password.
+- Password Reset.
+- Unauthorized Access.
+- Session Expired.
+
+**Admin Dashboard**
+- Overview.
+- Users.
+  - Students.
+  - Teachers.
+  - Staff, if enabled.
+  - Create User.
+  - Account Status and Password Reset.
+- Academic Management.
+  - Academic Years and Terms.
+  - Classes.
+  - Sections.
+  - Subjects.
+  - Teacher Assignments.
+  - Student Enrollments.
+- Attendance.
+  - Daily Attendance.
+  - Class Reports.
+  - Student Reports.
+  - Attendance Corrections.
+- Examinations and Marks.
+  - Assessments.
+  - Mark Review and Approval.
+  - Results.
+  - Report Cards.
+- Finance.
+  - Fee Structures.
+  - Challans.
+  - Payments.
+  - Fines.
+  - Discounts and Concessions.
+  - Financial Reports.
+- Student Profiles.
+- Feedback Center.
+- Announcements.
+- Notifications.
+- Reports and Exports.
+- Audit Logs.
+- School Settings.
+- Profile and Security.
+
+**Teacher Dashboard**
+- Overview.
+- My Classes.
+- Class Rosters.
+- Attendance.
+- Assessments.
+- Quizzes and Assignments.
+- Marks Entry.
+- Student Evaluation.
+- Announcements.
+- Notifications.
+- Profile and Security.
+
+**Student Dashboard**
+- Overview.
+- My Profile.
+- My Attendance.
+- My Results.
+- My Assignments.
+- Fee Challans.
+- Payment History.
+- Fines.
+- Announcements.
+- Private Feedback.
+- Notifications.
+- Account Settings.
+
+Show only modules that are relevant to the current user and enabled by the school.
+
+# 7. COMPLETE DATABASE AND DATA MANAGEMENT
+
+Design a normalized relational database using a suitable system such as PostgreSQL or MySQL.
+
+Use proper foreign keys, indexes, constraints, transactions, timestamps, and consistent relationships.
+
+Include appropriate entities for:
+
+- Schools and school settings.
+- Academic years and terms.
+- Users and roles.
+- Permissions and role assignments.
+- Student profiles.
+- Guardian details.
+- Teacher profiles.
+- Classes and sections.
+- Subjects.
+- Teacher-class-subject assignments.
+- Student enrollments and enrollment history.
+- Attendance sessions and attendance records.
+- Assessments and assessment schedules.
+- Student marks and results.
+- Fee structures and fee items.
+- Fee challans and challan items.
+- Payments and payment allocations.
+- Fines and adjustments.
+- Feedback submissions and responses.
+- Announcements and audience targeting.
+- Notifications and read status.
+- Audit events.
+- Password-reset and authentication-related records as supported by the chosen authentication provider.
+
+Use stable primary keys and explicit foreign-key relationships. Add uniqueness constraints for records such as admission numbers, employee IDs, and attendance entries.
+
+## Data integrity rules
+
+1. Do not store calculated balances as independent, manually editable values without a reconciliation strategy.
+2. Calculate outstanding balances from valid charges, discounts, waivers, and recorded payment allocations.
+3. Prevent duplicate payments and duplicate attendance submissions.
+4. Validate that marks fall within configured assessment limits.
+5. Ensure students cannot be enrolled in invalid or conflicting class assignments.
+6. Ensure teachers cannot submit marks or attendance for unassigned classes.
+7. Use database transactions for operations that update related financial or academic records.
+8. Keep audit histories for important administrative, financial, and academic changes.
+9. Use soft deletion or archival where historical records must remain available.
+10. Store timestamps consistently and display them in the school's configured time zone.
+11. Validate data on both the frontend and backend.
+12. Use pagination and indexed queries for large record sets.
+13. Provide safe import validation and error reports for bulk uploads.
+14. Avoid unnecessary duplicate copies of student information across tables.
+15. Use database migrations and version-controlled schema changes.
+
+# 8. SECURITY AND PRIVACY
+
+Treat this application as a system containing confidential student, academic, and financial information.
+
+Implement:
+
+- Secure authentication.
+- Server-side role-based authorization.
+- Record-level access checks.
+- Input validation and sanitization.
+- Protection against SQL injection and cross-site scripting.
+- CSRF protection where applicable.
+- Rate limiting for sensitive endpoints.
+- Secure password-reset workflows.
+- Environment-based secret management.
+- Secure file upload validation.
+- Audit trails for sensitive changes.
+- Appropriate backup and recovery procedures.
+- Session expiration and logout.
+- Restricted access to private feedback and financial records.
+- Safe handling of personal information.
+- Protection against unauthorized student-record enumeration.
+
+Do not expose secrets, database credentials, authentication tokens, or private student data in frontend code or logs.
+
+Use least-privilege permissions. Every sensitive API endpoint must independently verify that the requesting user is authorized to perform the requested operation.
+
+Do not describe the system as fully secure or production-ready merely because a UI has been generated. Clearly identify any remaining deployment, security, or compliance tasks.
+
+# 9. UI COMPONENTS AND INTERACTION QUALITY
+
+Create a reusable design system with consistent components:
+
+- Sidebar and top navigation.
+- KPI cards.
+- Data tables.
+- Search bars.
+- Filter panels.
+- Pagination controls.
+- Date pickers.
+- Dropdown menus.
+- Form inputs.
+- Status badges.
+- Charts.
+- Tabs.
+- Modals and drawers.
+- Confirmation dialogs.
+- Toast notifications.
+- Empty states.
+- Loading skeletons.
+- Error states.
+- Tooltips.
+- File import and export controls.
+- Print-friendly reports.
+
+## Data tables
+
+Every major management table should support relevant combinations of:
+
+- Search.
+- Sorting.
+- Filtering.
+- Pagination.
+- Row selection.
+- Bulk actions where appropriate.
+- Clear status labels.
+- Responsive layouts.
+- View and edit actions based on permissions.
+- Export where authorized.
+
+Avoid displaying every database field in one crowded table. Use concise columns and dedicated detail pages.
+
+## Interaction standards
+
+- All buttons must perform their stated actions.
+- All navigation links must open the correct pages.
+- Forms must validate input and show useful error messages.
+- Saving must display a loading state and a clear outcome.
+- Destructive actions must require confirmation.
+- Failed requests must show understandable errors.
+- Empty lists must explain what is missing and how to add it.
+- Use optimistic updates only where rollback and error handling are reliable.
+- Prevent double submissions.
+- Preserve user input when recoverable errors occur.
+- Avoid unnecessary full-page reloads.
+- Ensure keyboard accessibility and visible focus states.
+
+Never include buttons that merely look functional but do nothing.
+
+# 10. RESPONSIVE DESIGN AND ACCESSIBILITY
+
+Design for:
+
+- Desktop screens.
+- Laptops.
+- Tablets.
+- Mobile phones.
+
+On desktop, use a persistent collapsible sidebar and spacious content area.
+
+On mobile, use a compact navigation drawer, readable cards, accessible menus, and horizontally manageable tables or mobile-friendly list layouts.
+
+Follow WCAG accessibility principles, including:
+
+- Adequate text contrast.
+- Keyboard navigation.
+- Visible focus indicators.
+- Proper form labels.
+- Accessible dialog behavior.
+- Meaningful error messages.
+- Screen-reader-friendly controls.
+- Do not rely on color alone to communicate a status.
+- Respect reduced-motion preferences.
+
+Keep typography readable and touch targets comfortable on mobile devices.
+
+# 11. TECHNICAL IMPLEMENTATION
+
+Use the existing project stack if one is already configured.
+
+If starting from scratch, use a modern, maintainable stack such as:
+
+- Frontend: React with TypeScript.
+- UI: Tailwind CSS with a consistent component system.
+- Icons: Lucide.
+- Charts: Recharts or an equivalent maintained library.
+- Backend: a suitable Node.js framework or managed backend.
+- Database: PostgreSQL.
+- Authentication: a trusted authentication provider or securely implemented server-side authentication.
+- Validation: a shared schema-validation library.
+- Data fetching: a reliable server-state management approach.
+- File storage: private object storage for sensitive documents, when needed.
+
+Do not install unnecessary libraries or rewrite a functioning project without a clear reason.
+
+Separate the application into reusable UI components, page components, data services, validation schemas, and authorization logic.
+
+Keep database queries and privileged operations on the server. Use typed interfaces and consistent API response formats.
+
+Include loading, error, and success states in every major data workflow.
+
+Use environment variables for configuration and provide an example environment file containing placeholders, never real secrets.
+
+# 12. DEMONSTRATION DATA AND FUNCTIONAL PROTOTYPING
+
+Populate the application with realistic fictional school data so that the first screen looks complete and convincing.
+
+Include:
+
+- Multiple classes and sections.
+- Several teachers.
+- A realistic number of students.
+- Different attendance statuses.
+- Published and draft assessments.
+- Realistic marks.
+- Paid, partially paid, and overdue challans.
+- Example fines.
+- School-wide and class-specific announcements.
+- Example feedback submissions.
+- Notifications and recent activity.
+
+Use consistent relationships across all demo records. For example, every student shown in a class roster must be enrolled in that class, and every payment must belong to a valid challan.
+
+Never use real student personal or financial data in demonstrations.
+
+If the backend is not yet configured, use a clearly identified demo mode with a structured mock data layer. Make the UI functional against that layer, but do not claim that demo data is stored in a production database.
+
+Do not build a collection of disconnected hardcoded pages. All related views should share a consistent source of truth.
+
+# 13. REPORTS, EXPORTS, AND PRINTING
+
+Create professional reports for:
+
+- Student enrollment.
+- Class rosters.
+- Daily and monthly attendance.
+- Low attendance.
+- Assessment results.
+- Student report cards.
+- Fee collection.
+- Outstanding balances.
+- Overdue challans.
+- Fines.
+- User and account activity.
+
+Allow authorized CSV or Excel exports where appropriate.
+
+Generate print-friendly fee challans, payment receipts, and report cards with clear school branding, readable typography, and accurate data.
+
+Exports must respect role permissions and the selected filters. Validate large exports and handle errors gracefully.
+
+# 14. PERFORMANCE AND RELIABILITY
+
+Optimize the application for real-world use.
+
+- Paginate large tables on the server.
+- Use appropriate database indexes.
+- Avoid unnecessary repeated requests.
+- Load heavy modules and charts when needed.
+- Debounce global and table searches.
+- Avoid rendering huge student lists at once.
+- Cache data only when invalidation and permission handling are correct.
+- Keep financial and academic updates consistent.
+- Handle network failures and session expiration.
+- Provide clear retry behavior where safe.
+- Use database migrations and backups.
+- Log operational errors without leaking sensitive information.
+
+When a record changes, all affected dashboards, reports, and related pages must reflect the updated information according to the application's data-refresh strategy.
+
+# 15. REQUIRED COMPLETION CRITERIA
+
+Do not stop after generating the login page and three dashboard mockups.
+
+Build and verify the complete application flow.
+
+At minimum, verify that:
+
+1. Each role can log in through the configured authentication system.
+2. Each role is redirected to the correct dashboard.
+3. Unauthorized pages and API requests are blocked.
+4. Administrators can create and update users, classes, sections, and subjects.
+5. Student enrollments and teacher assignments remain consistent.
+6. Teachers can record and save attendance for assigned classes.
+7. Teachers can enter, validate, and submit marks.
+8. Students can view only their own published results.
+9. Administrators can configure fees and issue challans.
+10. Payments and partial payments update outstanding balances correctly.
+11. Fines and authorized adjustments appear consistently in financial records.
+12. Feedback remains private and follows configured permissions.
+13. Announcements reach only their intended audiences.
+14. Search, filtering, pagination, and exports work where provided.
+15. Password changes and resets follow secure workflows.
+16. Loading, empty, success, and error states work correctly.
+17. The application is responsive across supported screen sizes.
+18. Core flows have been tested with realistic demo data.
+19. Critical validation, authorization, and financial calculations have automated tests where feasible.
+20. No major navigation item or visible action is left nonfunctional.
+
+Provide clear setup instructions, database schema and migration steps, environment configuration, seed-data instructions, and deployment guidance appropriate to the chosen stack.
+
+# FINAL DESIGN AND DELIVERY INSTRUCTION
+
+The finished product must look premium from the first login.
+
+Use thoughtful spacing, consistent typography, carefully designed data visualizations, excellent tables, clear forms, and polished interaction states. Make every dashboard useful at a glance and every important task easy to complete.
+
+Balance beauty with clarity. Avoid visual clutter and unnecessary decoration. Every design element must serve a purpose.
+
+Prioritize the actual workflows of administrators, teachers, and students. Preserve data accuracy, user privacy, and reliable operations throughout the system.
+
+Build the complete connected experience, test the essential workflows, and deliver a professional school management application rather than a static UI concept.
+
+If a feature requires an external service or configuration that is unavailable, build the appropriate interface, clearly document the dependency, and never pretend the integration is already working.

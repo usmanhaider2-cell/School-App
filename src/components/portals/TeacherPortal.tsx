@@ -1,0 +1,1660 @@
+import React, { useState, useEffect } from 'react';
+import {
+  BookOpen,
+  Users,
+  CalendarCheck,
+  FileSpreadsheet,
+  Megaphone,
+  CheckCircle2,
+  Plus,
+  Search,
+  Lock,
+  Send,
+  ClipboardCheck,
+} from 'lucide-react';
+import { useERP } from '../../context/ERPContext.tsx';
+import {
+  AttendanceStatus,
+  calculateAttendanceStats,
+  calculateChallanSummary,
+  calculateGrade,
+} from '../../types/erp.ts';
+import { StatusIndicator } from '../ui/PrintDocuments.tsx';
+
+interface TeacherPortalProps {
+  activeTab: string;
+  setActiveTab: (tab: string) => void;
+}
+
+export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActiveTab }) => {
+  const { state, currentUser, mutate, changePassword, exportCSV } = useERP();
+
+  const myAssignments = state.teacherAssignments.filter((ta) => ta.teacherId === currentUser?.id);
+  const mySectionIds = Array.from(new Set(myAssignments.map((ta) => ta.sectionId)));
+  const mySections = state.sections.filter(
+    (s) => mySectionIds.includes(s.id) || s.classTeacherId === currentUser?.id
+  );
+
+  const [selectedSectionId, setSelectedSectionId] = useState<string>(
+    mySections[0]?.id || 'sec-10a'
+  );
+  const [classDetailTab, setClassDetailTab] = useState<
+    'overview' | 'students' | 'attendance' | 'assessments' | 'results' | 'announcements'
+  >('overview');
+  const [rosterSearch, setRosterSearch] = useState('');
+
+  // Attendance Recording State
+  const [attDate, setAttDate] = useState('2026-10-21');
+  const [attDraft, setAttDraft] = useState<
+    Record<string, { status: AttendanceStatus; remarks: string }>
+  >({});
+  const [hasUnsavedAttendance, setHasUnsavedAttendance] = useState(false);
+  const [attSavedBanner, setAttSavedBanner] = useState<string | null>(null);
+  const [marksSavedBanner, setMarksSavedBanner] = useState<string | null>(null);
+
+  const enrolledInSelectedSection = state.studentProfiles.filter(
+    (sp) => sp.sectionId === selectedSectionId
+  );
+
+  useEffect(() => {
+    const nextMap: Record<string, { status: AttendanceStatus; remarks: string }> = {};
+    enrolledInSelectedSection.forEach((sp) => {
+      const existing = state.attendanceRecords.find(
+        (r) => r.studentId === sp.userId && r.sectionId === selectedSectionId && r.date === attDate
+      );
+      nextMap[sp.userId] = {
+        status: existing?.status || 'Present',
+        remarks: existing?.remarks || '',
+      };
+    });
+    setAttDraft(nextMap);
+    setHasUnsavedAttendance(false);
+  }, [selectedSectionId, attDate, state.attendanceRecords]);
+
+  // Assessment Creation State
+  const [quizTitle, setQuizTitle] = useState('');
+  const [quizType, setQuizType] = useState<'Quiz' | 'Assignment' | 'Lab Practical'>('Quiz');
+  const [quizAssignmentId, setQuizAssignmentId] = useState(myAssignments[0]?.id || '');
+  const [quizMaxMarks, setQuizMaxMarks] = useState(50);
+  const [quizDueDate, setQuizDueDate] = useState('2026-10-29');
+  const [quizInstructions, setQuizInstructions] = useState('');
+
+  // Spreadsheet Marks Entry State
+  const myAssessments = state.assessments.filter(
+    (a) => mySectionIds.includes(a.sectionId) || a.createdBy === currentUser?.id
+  );
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<string>(
+    myAssessments[0]?.id || ''
+  );
+  const [marksSheet, setMarksSheet] = useState<
+    Record<
+      string,
+      { obtainedMarks: string; teacherRemarks: string; remarksVisibleToStudent: boolean }
+    >
+  >({});
+
+  const activeAssessment =
+    myAssessments.find((a) => a.id === selectedAssessmentId) || myAssessments[0];
+
+  useEffect(() => {
+    if (!activeAssessment) return;
+    const students = state.studentProfiles.filter(
+      (sp) =>
+        sp.classId === activeAssessment.classId && sp.sectionId === activeAssessment.sectionId
+    );
+    const nextMarks: Record<
+      string,
+      { obtainedMarks: string; teacherRemarks: string; remarksVisibleToStudent: boolean }
+    > = {};
+    students.forEach((sp) => {
+      const existing = state.studentMarks.find(
+        (m) => m.assessmentId === activeAssessment.id && m.studentId === sp.userId
+      );
+      nextMarks[sp.userId] = {
+        obtainedMarks: existing ? String(existing.obtainedMarks) : '0',
+        teacherRemarks: existing?.teacherRemarks || '',
+        remarksVisibleToStudent: existing ? existing.remarksVisibleToStudent : true,
+      };
+    });
+    setMarksSheet(nextMarks);
+  }, [activeAssessment?.id, state.studentMarks]);
+
+  // Student Evaluation State
+  const [evalStudentId, setEvalStudentId] = useState(
+    state.studentProfiles[0]?.userId || 'usr-std-1'
+  );
+  const [evalCategory, setEvalCategory] = useState<
+    'Academic Progress' | 'Strengths & Growth' | 'Participation' | 'Classroom Observation'
+  >('Academic Progress');
+  const [evalNote, setEvalNote] = useState('');
+  const [evalStrengths, setEvalStrengths] = useState('');
+  const [evalImprovements, setEvalImprovements] = useState('');
+  const [evalVisible, setEvalVisible] = useState(true);
+
+  // Teacher Class Announcement State
+  const [annTitle, setAnnTitle] = useState('');
+  const [annMessage, setAnnMessage] = useState('');
+  const [annSectionId, setAnnSectionId] = useState(mySections[0]?.id || 'sec-10a');
+
+  // Password State
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [pwdStatus, setPwdStatus] = useState<string | null>(null);
+
+  // ---------------------------------------------------------------------------
+  // 1. TEACHER WORKSPACE OVERVIEW
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'overview') {
+    const tp = state.teacherProfiles.find((p) => p.userId === currentUser?.id);
+    const draftAssessmentsCount = myAssessments.filter(
+      (a) => a.workflowStatus === 'Draft' || a.workflowStatus === 'Returned'
+    ).length;
+    const submittedAssessmentsCount = myAssessments.filter(
+      (a) => a.workflowStatus === 'Submitted'
+    ).length;
+
+    return (
+      <div className="space-y-6">
+        {/* Calm Task-Focused Faculty Header */}
+        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03)]">
+          <div>
+            <div className="text-xs text-[#64748B] font-mono">
+              Teacher Dashboard · {tp?.employeeId || 'EMP'} · {tp?.department || 'Academic Faculty'}
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white mt-0.5">
+              Good morning, {currentUser?.fullName}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
+              Manage your {myAssignments.length} assigned classes, daily attendance, and student marks.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setActiveTab('attendance')}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl transition-colors cursor-pointer"
+            >
+              Take Attendance
+            </button>
+            <button
+              onClick={() => setActiveTab('assessments')}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-[#F6F8FC] hover:bg-slate-200/70 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl cursor-pointer"
+            >
+              Create Quiz or Assignment
+            </button>
+            <button
+              onClick={() => setActiveTab('marks')}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-[#F6F8FC] hover:bg-slate-200/70 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl cursor-pointer"
+            >
+              Enter Marks
+            </button>
+            <button
+              onClick={() => setActiveTab('announcements')}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-[#F6F8FC] hover:bg-slate-200/70 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl cursor-pointer"
+            >
+              Post Class Announcement
+            </button>
+          </div>
+        </div>
+
+        {/* Today's Tasks + Assigned Classes Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Today's Tasks Queue (5 Cols) */}
+          <div className="lg:col-span-5 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                  Today&apos;s Tasks
+                </h2>
+                <p className="text-xs text-[#64748B]">
+                  Priority classroom and grading actions for today
+                </p>
+              </div>
+              <span className="font-mono text-xs font-semibold text-[#315EFB]">4 items</span>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60 border border-[#E2E8F0] dark:border-slate-700 flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-[#0F172A] dark:text-white">
+                    Attendance to Submit
+                  </div>
+                  <div className="text-[#64748B] mt-0.5">
+                    Verify and finalize today&apos;s attendance for your {mySections.length} assigned section(s).
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveTab('attendance')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#315EFB] shrink-0 cursor-pointer"
+                >
+                  Open
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-amber-950 dark:text-amber-200">
+                    Draft Marks to Finalize ({draftAssessmentsCount})
+                  </div>
+                  <div className="text-amber-800 dark:text-amber-300/90 mt-0.5">
+                    Complete spreadsheet marks entry and submit for administrative approval.
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveTab('marks')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 font-semibold text-amber-900 shrink-0 cursor-pointer"
+                >
+                  Grade
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60 border border-[#E2E8F0] dark:border-slate-700 flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-[#0F172A] dark:text-white">
+                    Assessments Under Review ({submittedAssessmentsCount})
+                  </div>
+                  <div className="text-[#64748B] mt-0.5">
+                    Submitted mark sheets currently awaiting Registrar / Principal verification.
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveTab('marks')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer"
+                >
+                  Inspect
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60 border border-[#E2E8F0] dark:border-slate-700 flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-[#0F172A] dark:text-white">
+                    Student Evaluations &amp; Feedback Notes
+                  </div>
+                  <div className="text-[#64748B] mt-0.5">
+                    Record structured academic progress and classroom participation observations.
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveTab('evaluations')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#315EFB] shrink-0 cursor-pointer"
+                >
+                  Review
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Assigned Classes & Teaching Schedule (7 Cols) */}
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                  Assigned Classes &amp; Teaching Schedule
+                </h2>
+                <p className="text-xs text-[#64748B]">
+                  Select any class cohort to open its 6-tab classroom workspace
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveTab('my-classes')}
+                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+              >
+                All Class Rosters →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+              {myAssignments.map((ta) => {
+                const cls = state.classes.find((c) => c.id === ta.classId);
+                const sec = state.sections.find((s) => s.id === ta.sectionId);
+                const sub = state.subjects.find((s) => s.id === ta.subjectId);
+                const stdCount = state.studentProfiles.filter(
+                  (sp) => sp.sectionId === ta.sectionId
+                ).length;
+                return (
+                  <div
+                    key={ta.id}
+                    className="p-4 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/50 border border-[#E2E8F0] dark:border-slate-800 flex flex-col justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-[#315EFB]">
+                          {sub?.code}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {stdCount} students
+                        </span>
+                      </div>
+                      <div className="text-sm font-bold text-[#0F172A] dark:text-white mt-1">
+                        {sub?.name}
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-300 mt-0.5 font-medium">
+                        {cls?.name} · {sec?.name} ({sec?.room})
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500 mt-1">
+                        {ta.scheduleSlot}
+                      </div>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                      <button
+                        onClick={() => {
+                          setSelectedSectionId(ta.sectionId);
+                          setClassDetailTab('overview');
+                          setActiveTab('my-classes');
+                        }}
+                        className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                      >
+                        Open Class Detail
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSelectedSectionId(ta.sectionId);
+                          setActiveTab('attendance');
+                        }}
+                        className="font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 cursor-pointer"
+                      >
+                        Attendance →
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. CLASS DETAIL WORKSPACE (6 TABS: OVERVIEW, STUDENTS, ATTENDANCE, ASSESSMENTS, RESULTS, ANNOUNCEMENTS)
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'my-classes') {
+    const activeSec = mySections.find((s) => s.id === selectedSectionId) || mySections[0];
+    const activeCls = state.classes.find((c) => c.id === activeSec?.classId);
+    const sectionAssignments = myAssignments.filter((ta) => ta.sectionId === activeSec?.id);
+    const sectionAssessments = myAssessments.filter((a) => a.sectionId === activeSec?.id);
+    const sectionAnnouncements = state.announcements.filter(
+      (ann) => ann.targetClassId === activeCls?.id || ann.audienceType === 'All'
+    );
+
+    const filteredRoster = enrolledInSelectedSection.filter((sp) => {
+      const u = state.users.find((usr) => usr.id === sp.userId);
+      return (
+        u?.fullName.toLowerCase().includes(rosterSearch.toLowerCase()) ||
+        sp.admissionNo.toLowerCase().includes(rosterSearch.toLowerCase())
+      );
+    });
+
+    const sectionAttRecords = state.attendanceRecords.filter((r) => r.sectionId === activeSec?.id);
+    const sectionAttStats = calculateAttendanceStats(
+      sectionAttRecords,
+      state.schoolSettings.approvedLeaveCountsAsPresent
+    );
+
+    return (
+      <div className="space-y-5">
+        {/* Class Detail Header & Section Switcher */}
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-mono text-[#315EFB]">
+              CLASS DETAIL WORKSPACE · {activeSec?.room}
+            </div>
+            <h1 className="text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+              {activeCls?.name} · {activeSec?.name}
+            </h1>
+            <p className="text-xs text-[#64748B]">
+              {enrolledInSelectedSection.length} Enrolled Students · Overall Section Attendance:{' '}
+              <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                {sectionAttStats.percentage}%
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={selectedSectionId}
+              onChange={(e) => setSelectedSectionId(e.target.value)}
+              className="px-3.5 py-2 text-xs font-medium bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
+            >
+              {mySections.map((sec) => {
+                const cls = state.classes.find((c) => c.id === sec.classId);
+                return (
+                  <option key={sec.id} value={sec.id}>
+                    {cls?.name} · {sec.name}
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              onClick={() => setActiveTab('attendance')}
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+            >
+              Take Attendance
+            </button>
+          </div>
+        </div>
+
+        {/* 6 Clean Class Detail Tabs */}
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl overflow-x-auto">
+          {[
+            { id: 'overview', label: 'Overview' },
+            { id: 'students', label: `Students (${enrolledInSelectedSection.length})` },
+            { id: 'attendance', label: 'Attendance' },
+            { id: 'assessments', label: `Assessments (${sectionAssessments.length})` },
+            { id: 'results', label: 'Results' },
+            { id: 'announcements', label: 'Announcements' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setClassDetailTab(t.id as any)}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                classDetailTab === t.id
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {classDetailTab === 'overview' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-2">
+              <div className="text-slate-500">Subjects Taught in This Section</div>
+              {sectionAssignments.map((sa) => {
+                const sub = state.subjects.find((s) => s.id === sa.subjectId);
+                return (
+                  <div key={sa.id} className="p-2.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800">
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      {sub?.name} ({sub?.code})
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                      {sa.scheduleSlot}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-2">
+              <div className="text-slate-500">Attendance Standing</div>
+              <div className="text-2xl font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                {sectionAttStats.percentage}%
+              </div>
+              <div className="font-mono text-slate-500">
+                {sectionAttStats.present} Present · {sectionAttStats.absent} Absent ·{' '}
+                {sectionAttStats.late} Late
+              </div>
+            </div>
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-2">
+              <div className="text-slate-500">Section Assessments</div>
+              <div className="text-2xl font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                {sectionAssessments.length}
+              </div>
+              <button
+                onClick={() => setActiveTab('assessments')}
+                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+              >
+                + Create New Assessment
+              </button>
+            </div>
+          </div>
+        )}
+
+        {classDetailTab === 'students' && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-hidden">
+            <div className="p-4 border-b border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={rosterSearch}
+                  onChange={(e) => setRosterSearch(e.target.value)}
+                  placeholder="Search student by name or admission ID..."
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
+                />
+              </div>
+            </div>
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F6F8FC] dark:bg-slate-800/60 border-b border-[#E2E8F0] dark:border-slate-800 text-slate-500">
+                  <th className="py-3 px-4 font-semibold">Roll / Admission No.</th>
+                  <th className="py-3 px-4 font-semibold">Student Name</th>
+                  <th className="py-3 px-4 font-semibold">Attendance Rate</th>
+                  <th className="py-3 px-4 font-semibold">Guardian Contact</th>
+                  {state.schoolSettings.teacherCanViewFeeStatus && (
+                    <th className="py-3 px-4 font-semibold">Authorized Fee Standing</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredRoster.map((sp) => {
+                  const u = state.users.find((usr) => usr.id === sp.userId);
+                  const recs = state.attendanceRecords.filter((r) => r.studentId === sp.userId);
+                  const att = calculateAttendanceStats(
+                    recs,
+                    state.schoolSettings.approvedLeaveCountsAsPresent
+                  );
+                  const challans = state.feeChallans.filter((c) => c.studentId === sp.userId);
+                  const hasOverdue = challans.some(
+                    (c) =>
+                      calculateChallanSummary(c, state.payments, state.fines).computedStatus ===
+                      'Overdue'
+                  );
+
+                  return (
+                    <tr key={sp.userId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4 font-mono tabular-nums">
+                        {sp.rollNo} · <span className="text-slate-500">{sp.admissionNo}</span>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                        {u?.fullName}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-semibold tabular-nums">
+                        {att.percentage}%
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                        {sp.guardianName} · <span className="font-mono">{sp.guardianPhone}</span>
+                      </td>
+                      {state.schoolSettings.teacherCanViewFeeStatus && (
+                        <td className="py-3 px-4">
+                          <StatusIndicator status={hasOverdue ? 'Overdue' : 'Paid'} />
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {classDetailTab === 'attendance' && (
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-slate-900 dark:text-white">
+                Recent Section Attendance Sessions
+              </div>
+              <button
+                onClick={() => setActiveTab('attendance')}
+                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+              >
+                Open Full Attendance Register →
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {sectionAttRecords.slice(0, 8).map((r) => {
+                const stUser = state.users.find((u) => u.id === r.studentId);
+                return (
+                  <div key={r.id} className="py-2.5 flex items-center justify-between">
+                    <div>
+                      <span className="font-medium text-slate-900 dark:text-white">
+                        {stUser?.fullName}
+                      </span>{' '}
+                      · <span className="font-mono text-slate-500">{r.date}</span>
+                    </div>
+                    <StatusIndicator status={r.status} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {classDetailTab === 'assessments' && (
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-slate-900 dark:text-white">
+                Section Assessments &amp; Quizzes
+              </div>
+              <button
+                onClick={() => setActiveTab('assessments')}
+                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+              >
+                + Create Assessment
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {sectionAssessments.map((ass) => (
+                <div key={ass.id} className="py-3 flex items-center justify-between">
+                  <div>
+                    <div className="font-semibold text-slate-900 dark:text-white">{ass.title}</div>
+                    <div className="text-slate-500 font-mono mt-0.5">
+                      {ass.type} · Max {ass.maxMarks} · Due {ass.dueDate}
+                    </div>
+                  </div>
+                  <StatusIndicator status={ass.workflowStatus} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {classDetailTab === 'results' && (
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-slate-900 dark:text-white">
+                Section Grading &amp; Results Summary
+              </div>
+              <button
+                onClick={() => setActiveTab('marks')}
+                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+              >
+                Open Marks Spreadsheet →
+              </button>
+            </div>
+            <p className="text-slate-500">
+              Select any assessment in the Marks &amp; Gradebook tab to enter scores or export CSV grade sheets.
+            </p>
+          </div>
+        )}
+
+        {classDetailTab === 'announcements' && (
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-slate-900 dark:text-white">
+                Class Notices &amp; Reminders
+              </div>
+              <button
+                onClick={() => setActiveTab('announcements')}
+                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+              >
+                + Post Class Notice
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {sectionAnnouncements.map((ann) => (
+                <div key={ann.id} className="py-3">
+                  <div className="font-semibold text-slate-900 dark:text-white">{ann.title}</div>
+                  <p className="text-slate-500 mt-0.5">{ann.message}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. CLASSROOM ATTENDANCE RECORDING (FAST WORKSPACE + UNSAVED INDICATOR)
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'attendance') {
+    const activeSec = mySections.find((s) => s.id === selectedSectionId) || mySections[0];
+
+    const markAllPresent = () => {
+      const next: Record<string, { status: AttendanceStatus; remarks: string }> = {};
+      enrolledInSelectedSection.forEach((sp) => {
+        next[sp.userId] = {
+          status: 'Present',
+          remarks: attDraft[sp.userId]?.remarks || '',
+        };
+      });
+      setAttDraft(next);
+      setHasUnsavedAttendance(true);
+    };
+
+    const handleSaveAttendance = async (sessionState: 'Draft' | 'Saved' | 'Finalized') => {
+      if (!activeSec) return;
+      const entries = enrolledInSelectedSection.map((sp) => ({
+        studentId: sp.userId,
+        status: attDraft[sp.userId]?.status || 'Present',
+        remarks: attDraft[sp.userId]?.remarks || '',
+      }));
+      const res = await mutate(
+        'SAVE_ATTENDANCE_BATCH',
+        {
+          classId: activeSec.classId,
+          sectionId: activeSec.id,
+          date: attDate,
+          sessionState,
+          entries,
+        },
+        `Attendance ${sessionState} for ${attDate}`
+      );
+      setHasUnsavedAttendance(false);
+      if (res.ok) {
+        setAttSavedBanner(`Attendance saved (${sessionState}) for ${attDate}`);
+      }
+    };
+
+    const draftCounts = enrolledInSelectedSection.reduce(
+      (acc, sp) => {
+        const st = attDraft[sp.userId]?.status || 'Present';
+        if (st === 'Present') acc.present++;
+        else if (st === 'Absent') acc.absent++;
+        else if (st === 'Late') acc.late++;
+        else acc.leave++;
+        return acc;
+      },
+      { present: 0, absent: 0, late: 0, leave: 0 }
+    );
+
+    return (
+      <div className="space-y-5">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                Classroom Attendance Register
+              </h2>
+              {hasUnsavedAttendance && (
+                <span className="text-[11px] font-mono font-semibold text-amber-700 dark:text-amber-400">
+                  · Unsaved changes
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">
+              Live Summary: <span className="font-mono font-semibold text-emerald-700">{draftCounts.present} Present</span> ·{' '}
+              <span className="font-mono font-semibold text-red-700">{draftCounts.absent} Absent</span> ·{' '}
+              <span className="font-mono font-semibold text-amber-700">{draftCounts.late} Late</span> ·{' '}
+              <span className="font-mono font-semibold text-slate-600">{draftCounts.leave} Leave</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <select
+              value={selectedSectionId}
+              onChange={(e) => setSelectedSectionId(e.target.value)}
+              className="px-3 py-2 bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
+            >
+              {mySections.map((sec) => {
+                const cls = state.classes.find((c) => c.id === sec.classId);
+                return (
+                  <option key={sec.id} value={sec.id}>
+                    {cls?.name} · {sec.name}
+                  </option>
+                );
+              })}
+            </select>
+            <input
+              type="date"
+              value={attDate}
+              onChange={(e) => setAttDate(e.target.value)}
+              className="px-3 py-2 font-mono bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
+            />
+            <button
+              type="button"
+              onClick={markAllPresent}
+              className="px-3.5 py-2 font-semibold text-slate-700 dark:text-slate-200 bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl hover:bg-slate-200/70 cursor-pointer"
+            >
+              Mark All Present
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-hidden">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-[#F6F8FC] dark:bg-slate-800/60 border-b border-[#E2E8F0] dark:border-slate-800 text-slate-500">
+                <th className="py-3 px-4 font-semibold">Roll No.</th>
+                <th className="py-3 px-4 font-semibold">Student Name</th>
+                <th className="py-3 px-4 font-semibold">Attendance Status</th>
+                <th className="py-3 px-4 font-semibold">Classroom Remarks</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {enrolledInSelectedSection.map((sp) => {
+                const u = state.users.find((usr) => usr.id === sp.userId);
+                const current = attDraft[sp.userId] || { status: 'Present', remarks: '' };
+                return (
+                  <tr key={sp.userId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                    <td className="py-3 px-4 font-mono tabular-nums">{sp.rollNo}</td>
+                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                      {u?.fullName}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="inline-flex items-center gap-1 p-1 bg-[#F6F8FC] dark:bg-slate-800 rounded-xl border border-[#E2E8F0] dark:border-slate-700">
+                        {(['Present', 'Absent', 'Late', 'Approved Leave'] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => {
+                              setAttDraft({
+                                ...attDraft,
+                                [sp.userId]: { ...current, status: st },
+                              });
+                              setHasUnsavedAttendance(true);
+                            }}
+                            className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+                              current.status === st
+                                ? 'bg-[#315EFB] text-white font-semibold'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <input
+                        type="text"
+                        value={current.remarks}
+                        onChange={(e) => {
+                          setAttDraft({
+                            ...attDraft,
+                            [sp.userId]: { ...current, remarks: e.target.value },
+                          });
+                          setHasUnsavedAttendance(true);
+                        }}
+                        placeholder="Optional note..."
+                        className="w-full px-3 py-1.5 bg-[#F6F8FC] dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="p-4 bg-[#F6F8FC] dark:bg-slate-800/40 border-t border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-500 flex items-center gap-2">
+              {attSavedBanner && !hasUnsavedAttendance ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  {attSavedBanner}
+                </span>
+              ) : hasUnsavedAttendance ? (
+                'You have unsaved attendance changes for this class.'
+              ) : (
+                'All attendance records for this date are saved.'
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => handleSaveAttendance('Draft')}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-white cursor-pointer"
+              >
+                Save Draft
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveAttendance('Finalized')}
+                className="px-5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+              >
+                Save Attendance
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. CREATE QUIZZES & ASSIGNMENTS
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'assessments') {
+    const handleCreateQuiz = async (e: React.FormEvent) => {
+      e.preventDefault();
+      const ta = myAssignments.find((a) => a.id === quizAssignmentId) || myAssignments[0];
+      if (!ta) return;
+      const res = await mutate(
+        'CREATE_ASSESSMENT',
+        {
+          title: quizTitle,
+          type: quizType,
+          classId: ta.classId,
+          sectionId: ta.sectionId,
+          subjectId: ta.subjectId,
+          maxMarks: quizMaxMarks,
+          passMarks: Math.round(quizMaxMarks * 0.4),
+          scheduledDate: quizDueDate,
+          dueDate: quizDueDate,
+          instructions: quizInstructions,
+        },
+        `${quizType} Created`
+      );
+      if (res.ok) {
+        setQuizTitle('');
+        setQuizInstructions('');
+        setActiveTab('marks');
+      }
+    };
+
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleCreateQuiz}
+          className="lg:col-span-5 bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs h-fit"
+        >
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Create Class Quiz, Assignment or Lab Practical
+          </h2>
+          <div>
+            <label className="block font-medium mb-1">Assigned Class & Subject</label>
+            <select
+              value={quizAssignmentId}
+              onChange={(e) => setQuizAssignmentId(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            >
+              {myAssignments.map((ta) => {
+                const cls = state.classes.find((c) => c.id === ta.classId);
+                const sec = state.sections.find((s) => s.id === ta.sectionId);
+                const sub = state.subjects.find((s) => s.id === ta.subjectId);
+                return (
+                  <option key={ta.id} value={ta.id}>
+                    {cls?.name} ({sec?.name}) — {sub?.name}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Title</label>
+            <input
+              type="text"
+              value={quizTitle}
+              onChange={(e) => setQuizTitle(e.target.value)}
+              placeholder="e.g. Rotational Kinematics Problem Set #5"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="block font-medium mb-1">Category</label>
+              <select
+                value={quizType}
+                onChange={(e) => setQuizType(e.target.value as any)}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+              >
+                <option value="Quiz">Quiz</option>
+                <option value="Assignment">Assignment</option>
+                <option value="Lab Practical">Lab Practical</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Max Marks</label>
+              <input
+                type="number"
+                min={5}
+                value={quizMaxMarks}
+                onChange={(e) => setQuizMaxMarks(Number(e.target.value))}
+                className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                required
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Due Date</label>
+              <input
+                type="date"
+                value={quizDueDate}
+                onChange={(e) => setQuizDueDate(e.target.value)}
+                className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                required
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Student Instructions</label>
+            <textarea
+              rows={3}
+              value={quizInstructions}
+              onChange={(e) => setQuizInstructions(e.target.value)}
+              placeholder="Specify submission format, allowed calculators, or rubric criteria..."
+              className="w-full p-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+          >
+            Create Assessment &amp; Open Marks Sheet
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 space-y-3">
+          {myAssessments.map((ass) => {
+            const cls = state.classes.find((c) => c.id === ass.classId);
+            const sec = state.sections.find((s) => s.id === ass.sectionId);
+            const sub = state.subjects.find((s) => s.id === ass.subjectId);
+            return (
+              <div
+                key={ass.id}
+                className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">
+                    {ass.type} · {cls?.name} ({sec?.name}) · {sub?.name}
+                  </span>
+                  <StatusIndicator status={ass.workflowStatus} />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">{ass.title}</h3>
+                <p className="text-slate-600 dark:text-slate-400">{ass.instructions}</p>
+                <div className="flex items-center justify-between pt-2">
+                  <span className="font-mono text-slate-500">
+                    Max Marks: {ass.maxMarks} · Due: {ass.dueDate}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setSelectedAssessmentId(ass.id);
+                      setActiveTab('marks');
+                    }}
+                    className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                  >
+                    Enter / Review Marks →
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. SPREADSHEET MARKS ENTRY
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'marks') {
+    const studentsInAss = activeAssessment
+      ? state.studentProfiles.filter(
+          (sp) =>
+            sp.classId === activeAssessment.classId &&
+            sp.sectionId === activeAssessment.sectionId
+        )
+      : [];
+
+    const isLocked =
+      activeAssessment?.workflowStatus === 'Approved' ||
+      activeAssessment?.workflowStatus === 'Locked';
+
+    const saveMarks = async (submitForApproval: boolean) => {
+      if (!activeAssessment) return;
+      const marksEntries = studentsInAss.map((sp) => ({
+        studentId: sp.userId,
+        obtainedMarks: Number(marksSheet[sp.userId]?.obtainedMarks || 0),
+        teacherRemarks: marksSheet[sp.userId]?.teacherRemarks || '',
+        remarksVisibleToStudent: marksSheet[sp.userId]?.remarksVisibleToStudent !== false,
+      }));
+      const res = await mutate(
+        'SAVE_ASSESSMENT_MARKS',
+        {
+          assessmentId: activeAssessment.id,
+          marksEntries,
+          submitForApproval,
+        },
+        submitForApproval ? 'Marks Submitted for Admin Approval' : 'Draft Marks Saved'
+      );
+      if (res.ok) {
+        setMarksSavedBanner(
+          submitForApproval
+            ? 'Marks submitted to Administration for approval.'
+            : 'Draft marks saved.'
+        );
+      }
+    };
+
+    return (
+      <div className="space-y-5">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Enter Student Marks
+            </h2>
+            <p className="text-xs text-slate-500">
+              Enter marks up to the maximum score ({activeAssessment?.maxMarks || 100}) and add optional feedback notes.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <select
+              value={activeAssessment?.id || ''}
+              onChange={(e) => {
+                setSelectedAssessmentId(e.target.value);
+                setMarksSavedBanner(null);
+              }}
+              className="px-3.5 py-2 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
+            >
+              {myAssessments.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.title} ({a.workflowStatus})
+                </option>
+              ))}
+            </select>
+            {activeAssessment && <StatusIndicator status={activeAssessment.workflowStatus} />}
+          </div>
+        </div>
+
+        {activeAssessment && (
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            {isLocked && (
+              <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  This assessment has been approved/locked by the Principal Office. Marks are read-only unless unlocked by an Administrator.
+                </span>
+              </div>
+            )}
+
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <th className="py-3 px-4 font-semibold">Admission / Roll</th>
+                  <th className="py-3 px-4 font-semibold">Student Name</th>
+                  <th className="py-3 px-4 font-semibold w-36">
+                    Obtained (Max {activeAssessment.maxMarks})
+                  </th>
+                  <th className="py-3 px-4 font-semibold">Computed Grade</th>
+                  <th className="py-3 px-4 font-semibold">Subject Remarks</th>
+                  <th className="py-3 px-4 font-semibold">Student Visible</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {studentsInAss.map((sp) => {
+                  const u = state.users.find((usr) => usr.id === sp.userId);
+                  const row = marksSheet[sp.userId] || {
+                    obtainedMarks: '0',
+                    teacherRemarks: '',
+                    remarksVisibleToStudent: true,
+                  };
+                  const numVal = Number(row.obtainedMarks || 0);
+                  const isInvalid = numVal < 0 || numVal > activeAssessment.maxMarks;
+                  const calc = calculateGrade(numVal, activeAssessment.maxMarks);
+
+                  return (
+                    <tr key={sp.userId}>
+                      <td className="py-2.5 px-4 font-mono">
+                        {sp.rollNo} · <span className="text-slate-400">{sp.admissionNo}</span>
+                      </td>
+                      <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-white">
+                        {u?.fullName}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <input
+                          type="number"
+                          min={0}
+                          max={activeAssessment.maxMarks}
+                          step={state.schoolSettings.allowDecimalMarks ? '0.5' : '1'}
+                          disabled={isLocked}
+                          value={row.obtainedMarks}
+                          onChange={(e) =>
+                            setMarksSheet({
+                              ...marksSheet,
+                              [sp.userId]: { ...row, obtainedMarks: e.target.value },
+                            })
+                          }
+                          className={`w-28 px-2.5 py-1.5 font-mono text-right rounded-lg border ${
+                            isInvalid
+                              ? 'border-red-500 bg-red-50 text-red-900'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950'
+                          }`}
+                        />
+                      </td>
+                      <td className="py-2.5 px-4 font-mono">
+                        <span className="font-bold">{calc.grade}</span> ({calc.percentage}%)
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <input
+                          type="text"
+                          disabled={isLocked}
+                          value={row.teacherRemarks}
+                          onChange={(e) =>
+                            setMarksSheet({
+                              ...marksSheet,
+                              [sp.userId]: { ...row, teacherRemarks: e.target.value },
+                            })
+                          }
+                          placeholder="Feedback note..."
+                          className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <input
+                          type="checkbox"
+                          disabled={isLocked}
+                          checked={row.remarksVisibleToStudent}
+                          onChange={(e) =>
+                            setMarksSheet({
+                              ...marksSheet,
+                              [sp.userId]: {
+                                ...row,
+                                remarksVisibleToStudent: e.target.checked,
+                              },
+                            })
+                          }
+                          className="rounded border-slate-300 text-indigo-600"
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {!isLocked && (
+              <div className="p-4 bg-[#F6F8FC] dark:bg-slate-800/40 border-t border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs">
+                  {marksSavedBanner && (
+                    <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                      <CheckCircle2 className="w-4 h-4" />
+                      {marksSavedBanner}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => saveMarks(false)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-white cursor-pointer"
+                  >
+                    Save Draft Marks
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveMarks(true)}
+                    className="px-5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+                  >
+                    Submit Marks for Approval
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. STUDENT EVALUATION & REMARKS
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'evaluations') {
+    const handleAddEval = async (e: React.FormEvent) => {
+      e.preventDefault();
+      const res = await mutate(
+        'ADD_STUDENT_EVALUATION',
+        {
+          studentId: evalStudentId,
+          subjectId: myAssignments[0]?.subjectId || 'sub-math',
+          category: evalCategory,
+          note: evalNote,
+          strengths: evalStrengths,
+          improvementAreas: evalImprovements,
+          isVisibleToStudent: evalVisible,
+        },
+        'Student Evaluation Saved'
+      );
+      if (res.ok) {
+        setEvalNote('');
+        setEvalStrengths('');
+        setEvalImprovements('');
+      }
+    };
+
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleAddEval}
+          className="lg:col-span-5 bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs h-fit"
+        >
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Record Student Academic Evaluation
+          </h2>
+          <p className="text-slate-500">
+            Separate private internal faculty notes from evaluations visible on the student portal.
+          </p>
+          <div>
+            <label className="block font-medium mb-1">Select Assigned Student</label>
+            <select
+              value={evalStudentId}
+              onChange={(e) => setEvalStudentId(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            >
+              {state.studentProfiles.map((sp) => {
+                const u = state.users.find((usr) => usr.id === sp.userId);
+                return (
+                  <option key={sp.userId} value={sp.userId}>
+                    {u?.fullName} ({sp.admissionNo})
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Evaluation Category</label>
+            <select
+              value={evalCategory}
+              onChange={(e) => setEvalCategory(e.target.value as any)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            >
+              <option value="Academic Progress">Academic Progress</option>
+              <option value="Strengths & Growth">Strengths & Growth</option>
+              <option value="Participation">Participation</option>
+              <option value="Classroom Observation">Classroom Observation</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Observation / Progress Summary</label>
+            <textarea
+              rows={3}
+              value={evalNote}
+              onChange={(e) => setEvalNote(e.target.value)}
+              placeholder="Detailed evaluation note..."
+              className="w-full p-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+              required
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Key Strengths</label>
+            <input
+              type="text"
+              value={evalStrengths}
+              onChange={(e) => setEvalStrengths(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Areas for Improvement</label>
+            <input
+              type="text"
+              value={evalImprovements}
+              onChange={(e) => setEvalImprovements(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            />
+          </div>
+          <label className="inline-flex items-center gap-2 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={evalVisible}
+              onChange={(e) => setEvalVisible(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600"
+            />
+            <span>Make visible to Student & Guardian (Uncheck for Private Internal Note)</span>
+          </label>
+          <button
+            type="submit"
+            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+          >
+            Save Student Note
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 space-y-3">
+          {state.studentEvaluations.map((ev) => {
+            const stu = state.users.find((u) => u.id === ev.studentId);
+            return (
+              <div
+                key={ev.id}
+                className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    {stu?.fullName} · {ev.category}
+                  </span>
+                  <span className="font-mono text-slate-500">
+                    {ev.isVisibleToStudent ? 'Student Visible' : 'Private Faculty Note'}
+                  </span>
+                </div>
+                <p className="text-slate-700 dark:text-slate-300">{ev.note}</p>
+                {ev.strengths && (
+                  <div className="text-emerald-700 dark:text-emerald-400">
+                    <strong>Strengths:</strong> {ev.strengths}
+                  </div>
+                )}
+                {ev.improvementAreas && (
+                  <div className="text-amber-700 dark:text-amber-400">
+                    <strong>Focus Areas:</strong> {ev.improvementAreas}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. TEACHER CLASS ANNOUNCEMENTS
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'announcements') {
+    const handlePostAnn = async (e: React.FormEvent) => {
+      e.preventDefault();
+      const sec = mySections.find((s) => s.id === annSectionId) || mySections[0];
+      if (!sec) return;
+      const res = await mutate(
+        'CREATE_ANNOUNCEMENT',
+        {
+          title: annTitle,
+          message: annMessage,
+          audienceType: 'Class',
+          targetClassId: sec.classId,
+          targetSectionId: sec.id,
+          status: 'Published',
+        },
+        'Class Announcement Published'
+      );
+      if (res.ok) {
+        setAnnTitle('');
+        setAnnMessage('');
+      }
+    };
+
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handlePostAnn}
+          className="lg:col-span-5 bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs h-fit"
+        >
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Post Classroom Announcement or Reminder
+          </h2>
+          <div>
+            <label className="block font-medium mb-1">Target Assigned Section</label>
+            <select
+              value={annSectionId}
+              onChange={(e) => setAnnSectionId(e.target.value)}
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            >
+              {mySections.map((sec) => {
+                const cls = state.classes.find((c) => c.id === sec.classId);
+                return (
+                  <option key={sec.id} value={sec.id}>
+                    {cls?.name} · {sec.name}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Title</label>
+            <input
+              type="text"
+              value={annTitle}
+              onChange={(e) => setAnnTitle(e.target.value)}
+              placeholder="e.g. Lab Notebook Submission Reminder"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+              required
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Message</label>
+            <textarea
+              rows={4}
+              value={annMessage}
+              onChange={(e) => setAnnMessage(e.target.value)}
+              className="w-full p-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+          >
+            Post Class Announcement
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 space-y-3">
+          {state.announcements.map((ann) => (
+            <div
+              key={ann.id}
+              className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs"
+            >
+              <div className="flex items-center justify-between text-slate-500">
+                <span>
+                  {ann.authorRole === 'Admin' ? 'School-Wide Admin Notice' : 'Faculty Class Notice'} ·{' '}
+                  {ann.authorName}
+                </span>
+                <span className="font-mono">{ann.publishDate}</span>
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">{ann.title}</h3>
+              <p className="text-slate-600 dark:text-slate-300">{ann.message}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. CLASS FEE CLEARANCE (FINANCE GROUP) & NOTIFICATIONS & SECURITY
+  // ---------------------------------------------------------------------------
+  if (activeTab === 'fee-standing') {
+    const canViewFees = state.schoolSettings.teacherCanViewFeeStatus;
+    return (
+      <div className="space-y-4">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-base font-bold text-slate-900 dark:text-white">
+              Assigned Class Fee Clearance
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Read-only exam and term fee clearance status for students in your assigned sections.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-500">
+            Policy: {canViewFees ? 'Authorized by Administration' : 'Restricted by Administration'}
+          </span>
+        </div>
+
+        {!canViewFees ? (
+          <div className="bg-white dark:bg-slate-900 p-8 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 text-center text-xs text-slate-500">
+            Fee status visibility for faculty is currently disabled in institutional settings.
+          </div>
+        ) : (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th className="py-3.5 px-4">Student</th>
+                  <th className="py-3.5 px-4">Admission / Roll</th>
+                  <th className="py-3.5 px-4">Class &amp; Section</th>
+                  <th className="py-3.5 px-4">Latest Challan</th>
+                  <th className="py-3.5 px-4 text-right">Clearance Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {state.studentProfiles.map((sp) => {
+                  const u = state.users.find((usr) => usr.id === sp.userId);
+                  const cls = state.classes.find((c) => c.id === sp.classId);
+                  const sec = state.sections.find((s) => s.id === sp.sectionId);
+                  const challans = state.feeChallans.filter((fc) => fc.studentId === sp.userId);
+                  const latestChallan = challans[0];
+                  const hasOverdue = challans.some(
+                    (c) => c.status === 'Overdue' || c.status === 'Unpaid'
+                  );
+
+                  return (
+                    <tr
+                      key={sp.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                        {u?.fullName}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+                        {sp.admissionNo} · #{sp.rollNo}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                        {cls?.name} ({sec?.name})
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+                        {latestChallan
+                          ? `${latestChallan.challanNo} (${latestChallan.feePeriod})`
+                          : 'No Challans Issued'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold">
+                        {hasOverdue ? (
+                          <span className="text-amber-600 dark:text-amber-400">
+                            Pending Dues
+                          </span>
+                        ) : (
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            Cleared
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTab === 'notifications') {
+    return (
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+        {state.notifications.map((n) => (
+          <div key={n.id} className="p-4 flex items-center justify-between">
+            <div>
+              <div className="font-semibold text-slate-900 dark:text-white">{n.title}</div>
+              <div className="text-slate-500 mt-0.5">{n.message}</div>
+            </div>
+            <span className="font-mono text-slate-400">{n.createdAt.slice(0, 10)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-xl bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+      <h2 className="text-base font-bold text-slate-900 dark:text-white">
+        Faculty Profile & Password Security
+      </h2>
+      {pwdStatus && <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800">{pwdStatus}</div>}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const res = await changePassword(currentPwd, newPwd);
+          setPwdStatus(res.ok ? 'Password updated.' : res.error || 'Error');
+        }}
+        className="space-y-3"
+      >
+        <div>
+          <label className="block font-medium mb-1">Current Password</label>
+          <input
+            type="password"
+            value={currentPwd}
+            onChange={(e) => setCurrentPwd(e.target.value)}
+            className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            required
+          />
+        </div>
+        <div>
+          <label className="block font-medium mb-1">New Password</label>
+          <input
+            type="password"
+            value={newPwd}
+            onChange={(e) => setNewPwd(e.target.value)}
+            className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+            required
+          />
+        </div>
+        <button
+          type="submit"
+          className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+        >
+          Update Password
+        </button>
+      </form>
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "Northstar Academy ERP",
+  "description": "Enterprise School Management System featuring role-based Admin, Teacher, and Student portals with academic management, attendance tracking, examination grading, fee challan accounting, and audit logging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
