@@ -21,7 +21,7 @@ import {
   LogOut,
   X,
 } from 'lucide-react';
-import { AureviaMark } from '../ui/AureviaMark.tsx';
+import { SchoolLogo } from '../ui/SchoolLogo.tsx';
 import { AcademicYear, Role } from '../../types/erp.ts';
 
 export type NavGroupKey = 'OVERVIEW' | 'ACADEMICS' | 'FINANCE' | 'ADMINISTRATION';
@@ -51,7 +51,7 @@ export const ADMIN_NAV: SidebarNavItem[] = [
   { id: 'exams', label: 'Exams & Results', group: 'ACADEMICS', icon: Award },
   { id: 'finance', label: 'Fees & Payments', group: 'FINANCE', icon: DollarSign },
   { id: 'reports', label: 'Reports & Exports', group: 'FINANCE', icon: FileSpreadsheet },
-  { id: 'users', label: 'Students & Teachers', group: 'ADMINISTRATION', icon: Users },
+  { id: 'users', label: 'User & Account Management', group: 'ADMINISTRATION', icon: Users },
   { id: 'feedback', label: 'Feedback', group: 'ADMINISTRATION', icon: MessageSquare },
   { id: 'audit', label: 'Activity History', group: 'ADMINISTRATION', icon: ShieldAlert },
   { id: 'school-settings', label: 'School Settings', group: 'ADMINISTRATION', icon: Settings },
@@ -68,6 +68,7 @@ export const TEACHER_NAV: SidebarNavItem[] = [
   { id: 'marks', label: 'Enter Marks', group: 'ACADEMICS', icon: Award },
   { id: 'evaluations', label: 'Student Remarks', group: 'ACADEMICS', icon: UserCheck },
   { id: 'fee-standing', label: 'Class Fee Status', group: 'FINANCE', icon: DollarSign },
+  { id: 'fee-collection', label: 'Collect Fee', group: 'FINANCE', icon: FileSpreadsheet },
   { id: 'security', label: 'Account Security', group: 'ADMINISTRATION', icon: Lock },
 ];
 
@@ -113,7 +114,6 @@ export function getRoleNavigationItems(
 
 interface SidebarProps {
   schoolName: string;
-  schoolCode: string;
   userRole: Role;
   userFullName: string;
   userEmail: string;
@@ -134,7 +134,6 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   schoolName,
-  schoolCode,
   userRole,
   userFullName,
   userEmail,
@@ -358,14 +357,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Branding Section */}
         <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-3 overflow-hidden">
-            <AureviaMark size="sm" variant="light" />
+            <SchoolLogo size="sm" className="rounded-md bg-white p-0.5" />
             {!collapsed && (
               <div className="truncate">
                 <div className="text-sm font-bold tracking-tight text-white truncate">
                   {schoolName}
                 </div>
                 <div className="text-[11px] text-blue-200/80 truncate">
-                  {userRole} Workspace · {schoolCode}
+                  {userRole} Workspace
                 </div>
               </div>
             )}
@@ -440,7 +439,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Mobile Branding Header */}
             <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
               <div className="flex items-center gap-2.5 min-w-0">
-                <AureviaMark size="sm" variant="light" />
+                <SchoolLogo size="sm" className="rounded-md bg-white p-0.5" />
                 <div className="truncate">
                   <div className="text-sm font-bold truncate">{schoolName}</div>
                   <div className="text-[11px] text-blue-200 truncate">

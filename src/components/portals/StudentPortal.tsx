@@ -301,6 +301,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
             marks={state.studentMarks}
             subjects={state.subjects}
             schoolSettings={state.schoolSettings}
+            academicYearName={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.name}
+            academicYearStartDate={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.startDate}
+            academicYearEndDate={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.endDate}
+            evaluations={state.studentEvaluations}
             onClose={() => setShowReportCard(false)}
           />
         )}
@@ -624,6 +628,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
             marks={state.studentMarks}
             subjects={state.subjects}
             schoolSettings={state.schoolSettings}
+            academicYearName={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.name}
+            academicYearStartDate={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.startDate}
+            academicYearEndDate={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.endDate}
+            evaluations={state.studentEvaluations}
             onClose={() => setShowReportCard(false)}
           />
         )}
@@ -689,7 +697,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
         </div>
 
         {/* Issued Fee Challans */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -748,9 +756,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
         </div>
 
         {/* Recorded Payments */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 font-bold text-xs">
-            Official Payment Receipts History
+            Payment submissions &amp; receipts history
           </div>
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -758,7 +766,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                 <th className="py-2.5 px-4 font-semibold">Receipt No.</th>
                 <th className="py-2.5 px-4 font-semibold">Payment Date</th>
                 <th className="py-2.5 px-4 font-semibold">Method & Reference</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Amount Paid</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Payment Amount</th>
+                <th className="py-2.5 px-4 font-semibold">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -769,11 +778,19 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                   <td className="py-2.5 px-4">
                     {p.method} · <span className="font-mono text-slate-500">{p.referenceNo}</span>
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                  <td className="py-2.5 px-4 text-right font-mono font-bold">
                     ${p.amount.toFixed(2)}
                   </td>
+                  <td className="py-2.5 px-4">{p.verificationStatus || 'Confirmed'}</td>
                 </tr>
               ))}
+              {!state.payments.length && (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-500">
+                    No payment submissions or receipts are available yet.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

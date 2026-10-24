@@ -1,6 +1,6 @@
 {
-  "name": "Northstar Academy ERP",
-  "description": "Enterprise School Management System featuring role-based Admin, Teacher, and Student portals with academic management, attendance tracking, examination grading, fee challan accounting, and audit logging.",
+  "name": "Hussain High School Ali Pur Chatha, Gujranwala",
+  "description": "Official website and school management portal for Hussain High School Ali Pur Chatha, Gujranwala, Punjab, Pakistan. Established 1996.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -7,21 +7,22 @@ import React from 'react';
 import { ERPProvider, useERP } from './context/ERPContext.tsx';
 import { AuthScreen } from './components/auth/AuthScreen.tsx';
 import { AppShell } from './components/layout/AppShell.tsx';
+import { SchoolHomepage } from './components/SchoolHomepage.tsx';
+import { SchoolLogo } from './components/ui/SchoolLogo.tsx';
 
 function RootRouter() {
   const { currentUser, isLoading } = useERP();
+  const [showPortalLogin, setShowPortalLogin] = React.useState(false);
 
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#F6F8FC] dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 space-y-4 shadow-xs">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#172554] flex items-center justify-center text-white font-bold">
-              A
-            </div>
+            <SchoolLogo size="sm" />
             <div>
               <div className="text-sm font-bold text-[#0F172A] dark:text-white">
-                Aurevia Education
+                Hussain High School
               </div>
               <div className="text-xs text-[#64748B]">Loading school workspace...</div>
             </div>
@@ -36,7 +37,11 @@ function RootRouter() {
   }
 
   if (!currentUser) {
-    return <AuthScreen />;
+    return showPortalLogin ? (
+      <AuthScreen onBackToHome={() => setShowPortalLogin(false)} />
+    ) : (
+      <SchoolHomepage onPortalLogin={() => setShowPortalLogin(true)} />
+    );
   }
 
   return <AppShell />;

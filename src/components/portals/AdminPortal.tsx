@@ -35,10 +35,12 @@ import {
 } from '../../types/erp.ts';
 import {
   PrintableChallanModal,
-  PrintableReportCardModal,
   StatusIndicator,
 } from '../ui/PrintDocuments.tsx';
 import { AdminSecondaryModules } from './AdminSecondaryModules.tsx';
+import { AdminExamsResults } from './AdminExamsResults.tsx';
+import { AdminFinance } from './AdminFinance.tsx';
+import { UserAccountManagement } from './UserAccountManagement.tsx';
 
 interface AdminPortalProps {
   activeTab: string;
@@ -50,13 +52,11 @@ const adminSubTabMemory: {
   userSubTab: 'students' | 'teachers' | 'create' | 'passwords';
   acadSubTab: 'classes' | 'subjects' | 'assignments' | 'transfers';
   attSubTab: 'mark' | 'daily' | 'reports' | 'corrections';
-  examSubTab: 'marks' | 'assessments' | 'results';
   finSubTab: 'challans' | 'payments' | 'fines' | 'structures';
 } = {
   userSubTab: 'students',
   acadSubTab: 'classes',
   attSubTab: 'mark',
-  examSubTab: 'marks',
   finSubTab: 'challans',
 };
 
@@ -94,14 +94,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   const setAttSubTab = (v: 'mark' | 'daily' | 'reports' | 'corrections') => {
     adminSubTabMemory.attSubTab = v;
     setAttSubTabState(v);
-  };
-
-  const [examSubTab, setExamSubTabState] = useState<'marks' | 'assessments' | 'results'>(
-    adminSubTabMemory.examSubTab
-  );
-  const setExamSubTab = (v: 'marks' | 'assessments' | 'results') => {
-    adminSubTabMemory.examSubTab = v;
-    setExamSubTabState(v);
   };
 
   const [finSubTab, setFinSubTabState] = useState<'challans' | 'payments' | 'fines' | 'structures'>(
@@ -172,7 +164,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
   // Password reset by admin
   const [resetTargetUserId, setResetTargetUserId] = useState(state.users[2]?.id || '');
-  const [resetTempPassword, setResetTempPassword] = useState('Aurevia#Reset26');
+  const [resetTempPassword, setResetTempPassword] = useState('');
 
   // Academic creation forms
   const [newClassName, setNewClassName] = useState('');
@@ -232,15 +224,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     setAdminAttSavedBanner(false);
   }, [targetSectionIdForMark, attDate, state.attendanceRecords, state.studentProfiles]);
 
-  // Exam creation
-  const [examTitle, setExamTitle] = useState('');
-  const [examType, setExamType] = useState<'Midterm Exam' | 'Final Exam' | 'Quiz' | 'Assignment'>('Midterm Exam');
-  const [examClassId, setExamClassId] = useState('cls-10');
-  const [examSectionId, setExamSectionId] = useState('sec-10a');
-  const [examSubjectId, setExamSubjectId] = useState('sub-math');
-  const [examMaxMarks, setExamMaxMarks] = useState(100);
-  const [examDate, setExamDate] = useState('2026-11-10');
-
   // Finance Challan & Payment forms
   const [challanTargetMode, setChallanTargetMode] = useState<'student' | 'class'>('student');
   const [challanStudentId, setChallanStudentId] = useState('usr-std-1');
@@ -265,7 +248,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
   // Modals
   const [printChallan, setPrintChallan] = useState<FeeChallan | null>(null);
-  const [reportCardStudentId, setReportCardStudentId] = useState<string | null>(null);
 
   const openEditModalForUser = (uid: string) => {
     const u = state.users.find((usr) => usr.id === uid);
@@ -586,6 +568,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
       />
     );
   }
+  if (activeTab === 'finance') return <AdminFinance />;
 
   // ---------------------------------------------------------------------------
   // 1. ADMIN COMMAND CENTER (DASHBOARD)
@@ -1094,7 +1077,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <button
                   onClick={() => {
                     setActiveTab('exams');
-                    setExamSubTab('marks');
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 font-semibold text-amber-900 dark:text-amber-300 hover:bg-amber-100/50 shrink-0 cursor-pointer"
                 >
@@ -1284,6 +1266,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   // 2. USER & ACCOUNT MANAGEMENT (ENTERPRISE DATA TABLES + DRAWER + BULK BAR)
   // ---------------------------------------------------------------------------
   if (activeTab === 'users') {
+    return (
+      <UserAccountManagement
+        initialRole={userSubTab === 'create' ? createRole : undefined}
+      />
+    );
+  }
+
+  if (activeTab === 'users-legacy') {
     const filteredStudents = state.studentProfiles
       .filter((sp) => {
         const u = state.users.find((usr) => usr.id === sp.userId);
@@ -1371,15 +1361,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     const handleBulkExportCSV = () => {
       const selectedRows = state.users
         .filter((u) => selectedUserIds.includes(u.id))
-        .map((u) => ({
-          ID: u.id,
-          FullName: u.fullName,
-          Role: u.role,
-          Email: u.email,
-          Username: u.username,
-          Status: u.status,
-        }));
-      exportCSV('aurevia_selected_users', selectedRows);
+        .map((u) => [u.id, u.fullName, u.role, u.email, u.username, u.status]);
+      exportCSV(
+        'hussain_high_school_selected_users',
+        ['ID', 'FullName', 'Role', 'Email', 'Username', 'Status'],
+        selectedRows
+      );
     };
 
     const handleCreateUserSubmit = async (e: React.FormEvent) => {
@@ -1716,7 +1703,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                   onClick={() => {
                                     setOpenRowMenuId(null);
                                     setResetTargetUserId(sp.userId);
-                                    setUserSubTab('reset-pw');
+                                    setUserSubTab('passwords');
                                   }}
                                   className="w-full px-3.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
                                 >
@@ -1733,15 +1720,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                       } ${u.fullName}'s account?`,
                                       confirmLabel: u.status === 'Active' ? 'Deactivate Account' : 'Activate Account',
                                       variant: u.status === 'Active' ? 'danger' : 'primary',
-                                      onConfirm: () =>
-                                        mutate(
+                                      onConfirm: async () => {
+                                        await mutate(
                                           'UPDATE_USER_STATUS',
                                           {
                                             userId: u.id,
                                             status: u.status === 'Active' ? 'Inactive' : 'Active',
                                           },
                                           'Updated Account Status'
-                                        ),
+                                        );
+                                      },
                                     });
                                   }}
                                   className={`w-full px-3.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 font-medium cursor-pointer ${
@@ -1848,7 +1836,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                   onClick={() => {
                                     setOpenRowMenuId(null);
                                     setResetTargetUserId(tp.userId);
-                                    setUserSubTab('reset-pw');
+                                    setUserSubTab('passwords');
                                   }}
                                   className="w-full px-3.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
                                 >
@@ -1865,15 +1853,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                       } ${u.fullName}'s account?`,
                                       confirmLabel: u.status === 'Active' ? 'Deactivate Account' : 'Activate Account',
                                       variant: u.status === 'Active' ? 'danger' : 'primary',
-                                      onConfirm: () =>
-                                        mutate(
+                                      onConfirm: async () => {
+                                        await mutate(
                                           'UPDATE_USER_STATUS',
                                           {
                                             userId: u.id,
                                             status: u.status === 'Active' ? 'Inactive' : 'Active',
                                           },
                                           'Updated Account Status'
-                                        ),
+                                        );
+                                      },
                                     });
                                   }}
                                   className={`w-full px-3.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 font-medium cursor-pointer ${
@@ -2131,7 +2120,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   type="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="oliver.sterling@student.aurevia.edu"
+                  placeholder="student@school-domain"
                   className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                   required
                 />
@@ -2321,9 +2310,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 New Temporary Password
               </label>
               <input
-                type="text"
+                type="password"
                 value={resetTempPassword}
                 onChange={(e) => setResetTempPassword(e.target.value)}
+                placeholder="Enter a temporary password"
+                minLength={8}
+                required
                 className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
               />
             </div>
@@ -2335,7 +2327,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   'User Password Reset'
                 )
               }
-              className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              disabled={resetTempPassword.length < 8}
+              className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] disabled:cursor-not-allowed disabled:opacity-50 text-white font-semibold rounded-xl cursor-pointer"
             >
               Reset Password
             </button>
@@ -3309,290 +3302,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   // ---------------------------------------------------------------------------
   // 5. EXAMINATIONS, MARK REVIEW & REPORT CARDS
   // ---------------------------------------------------------------------------
-  if (activeTab === 'exams') {
-    const reportStudentProfile = state.studentProfiles.find((p) => p.userId === reportCardStudentId);
-    const reportStudentUser = state.users.find((u) => u.id === reportCardStudentId);
-
-    return (
-      <div className="space-y-5">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-full sm:w-fit max-w-full overflow-x-auto">
-          {[
-            { id: 'marks', label: 'Marks Overview' },
-            { id: 'assessments', label: 'Configure Assessments' },
-            { id: 'results', label: 'Student Results & Printable Report Cards' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setExamSubTab(t.id as any)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                examSubTab === t.id
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {examSubTab === 'marks' && (
-          <div className="space-y-4">
-            {state.assessments.map((ass) => {
-              const cls = state.classes.find((c) => c.id === ass.classId);
-              const sec = state.sections.find((s) => s.id === ass.sectionId);
-              const sub = state.subjects.find((s) => s.id === ass.subjectId);
-              const marksForAss = state.studentMarks.filter((m) => m.assessmentId === ass.id);
-              return (
-                <div
-                  key={ass.id}
-                  className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
-                    <div>
-                      <div className="text-xs text-slate-500">
-                        {ass.type} · {cls?.name} ({sec?.name}) · {sub?.name} · Max Marks:{' '}
-                        <span className="font-mono font-semibold">{ass.maxMarks}</span>
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-                        {ass.title}
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusIndicator status={ass.workflowStatus} />
-                    </div>
-                  </div>
-
-                  {marksForAss.length === 0 ? (
-                    <div className="text-xs text-slate-500">No marks recorded by faculty yet.</div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                      {marksForAss.map((m) => {
-                        const stu = state.users.find((u) => u.id === m.studentId);
-                        return (
-                          <div
-                            key={m.id}
-                            className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between"
-                          >
-                            <div>
-                              <div className="font-semibold text-slate-900 dark:text-white">
-                                {stu?.fullName}
-                              </div>
-                              <div className="text-[11px] text-slate-500 truncate max-w-[160px]">
-                                {m.teacherRemarks || 'No remark'}
-                              </div>
-                            </div>
-                            <div className="text-right font-mono">
-                              <div className="font-bold text-slate-900 dark:text-white">
-                                {m.obtainedMarks}/{ass.maxMarks}
-                              </div>
-                              <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold">
-                                Grade {m.grade}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {examSubTab === 'assessments' && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const res = await mutate(
-                'CREATE_ASSESSMENT',
-                {
-                  title: examTitle,
-                  type: examType,
-                  classId: examClassId,
-                  sectionId: examSectionId,
-                  subjectId: examSubjectId,
-                  maxMarks: examMaxMarks,
-                  passMarks: Math.round(examMaxMarks * 0.4),
-                  scheduledDate: examDate,
-                  dueDate: examDate,
-                },
-                'Assessment Created'
-              );
-              if (res.ok) {
-                setExamTitle('');
-                setExamSubTab('marks');
-              }
-            }}
-            className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 max-w-2xl space-y-4 text-xs"
-          >
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Create Institutional Examination or Assessment Period
-            </h3>
-            <div>
-              <label className="block font-medium mb-1">Assessment Title</label>
-              <input
-                type="text"
-                value={examTitle}
-                onChange={(e) => setExamTitle(e.target.value)}
-                placeholder="e.g. Fall Final Examination — Analytical Chemistry"
-                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                required
-              />
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block font-medium mb-1">Type</label>
-                <select
-                  value={examType}
-                  onChange={(e) => setExamType(e.target.value as any)}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                >
-                  <option value="Midterm Exam">Midterm Exam</option>
-                  <option value="Final Exam">Final Exam</option>
-                  <option value="Quiz">Quiz</option>
-                  <option value="Assignment">Assignment</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Maximum Marks</label>
-                <input
-                  type="number"
-                  value={examMaxMarks}
-                  onChange={(e) => setExamMaxMarks(Number(e.target.value))}
-                  className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Scheduled Date</label>
-                <input
-                  type="date"
-                  value={examDate}
-                  onChange={(e) => setExamDate(e.target.value)}
-                  className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block font-medium mb-1">Class</label>
-                <select
-                  value={examClassId}
-                  onChange={(e) => {
-                    const cid = e.target.value;
-                    setExamClassId(cid);
-                    const sec = state.sections.find((s) => s.classId === cid);
-                    if (sec) setExamSectionId(sec.id);
-                  }}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                >
-                  {state.classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Section</label>
-                <select
-                  value={examSectionId}
-                  onChange={(e) => setExamSectionId(e.target.value)}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                >
-                  {state.sections
-                    .filter((s) => s.classId === examClassId)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Subject</label>
-                <select
-                  value={examSubjectId}
-                  onChange={(e) => setExamSubjectId(e.target.value)}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                >
-                  {state.subjects.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {sub.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
-            >
-              Create Assessment
-            </button>
-          </form>
-        )}
-
-        {examSubTab === 'results' && (
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="py-3 px-4 font-semibold">Admission No.</th>
-                  <th className="py-3 px-4 font-semibold">Student Name</th>
-                  <th className="py-3 px-4 font-semibold">Class & Section</th>
-                  <th className="py-3 px-4 font-semibold text-right">Published Assessments</th>
-                  <th className="py-3 px-4 font-semibold text-right">Report Card</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {state.studentProfiles.map((sp) => {
-                  const u = state.users.find((usr) => usr.id === sp.userId);
-                  const cls = state.classes.find((c) => c.id === sp.classId);
-                  const sec = state.sections.find((s) => s.id === sp.sectionId);
-                  const count = state.studentMarks.filter((m) => m.studentId === sp.userId).length;
-                  return (
-                    <tr key={sp.userId}>
-                      <td className="py-2.5 px-4 font-mono">{sp.admissionNo}</td>
-                      <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-white">{u?.fullName}</td>
-                      <td className="py-2.5 px-4">
-                        {cls?.name} · {sec?.name}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono">{count}</td>
-                      <td className="py-2.5 px-4 text-right">
-                        <button
-                          onClick={() => setReportCardStudentId(sp.userId)}
-                          className="inline-flex items-center gap-1.5 font-semibold text-[#315EFB] dark:text-blue-400 hover:underline cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Report Card
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {reportCardStudentId && reportStudentProfile && reportStudentUser && (
-          <PrintableReportCardModal
-            studentUser={reportStudentUser}
-            studentProfile={reportStudentProfile}
-            classObj={state.classes.find((c) => c.id === reportStudentProfile.classId)}
-            sectionObj={state.sections.find((s) => s.id === reportStudentProfile.sectionId)}
-            assessments={state.assessments}
-            marks={state.studentMarks}
-            subjects={state.subjects}
-            schoolSettings={state.schoolSettings}
-            onClose={() => setReportCardStudentId(null)}
-          />
-        )}
-        {renderConfirmModal()}
-      </div>
-    );
-  }
+  if (activeTab === 'exams') return <AdminExamsResults />;
 
   // ---------------------------------------------------------------------------
   // 6. FINANCE (FEES, CHALLANS, PAYMENTS, FINES)

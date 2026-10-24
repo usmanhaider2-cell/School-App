@@ -35,6 +35,53 @@ const ERPContext = createContext<ERPContextValue | undefined>(undefined);
 const TOKEN_STORAGE_KEY = 'nsa_erp_session_token';
 const THEME_STORAGE_KEY = 'aurevia_theme';
 
+function withSchoolBranding(state: ERPDatabaseState): ERPDatabaseState {
+  const schoolSettings = { ...state.schoolSettings };
+  if (
+    ['Aurevia Education', 'Northstar Academy', 'Northstar'].includes(schoolSettings.name)
+  ) {
+    schoolSettings.name = INITIAL_ERP_STATE.schoolSettings.name;
+  }
+  if (
+    ['Clarity, Scholarship, Institutional Excellence', 'Clarity, Character, and Academic Excellence'].includes(
+      schoolSettings.motto
+    )
+  ) {
+    schoolSettings.motto = INITIAL_ERP_STATE.schoolSettings.motto;
+  }
+  if (
+    ['450 Lexington Collegiate Ave, New York, NY 10017', 'New York, NY'].includes(
+      schoolSettings.address
+    )
+  ) {
+    schoolSettings.address = INITIAL_ERP_STATE.schoolSettings.address;
+  }
+  if (schoolSettings.timezone === 'America/New_York') {
+    schoolSettings.timezone = INITIAL_ERP_STATE.schoolSettings.timezone;
+  }
+  if (schoolSettings.email === 'registrar@aurevia.edu') schoolSettings.email = '';
+  if (schoolSettings.phone === '+1 (212) 555-0194') schoolSettings.phone = '';
+  if (schoolSettings.bankName === 'First Metropolitan Institutional Bank') {
+    schoolSettings.bankName = '';
+  }
+  if (schoolSettings.bankAccountTitle === 'Aurevia Education Tuition & Endowment Trust') {
+    schoolSettings.bankAccountTitle = '';
+  }
+  if (schoolSettings.bankAccountNo === 'US89-FMIB-0049-8821-9012') {
+    schoolSettings.bankAccountNo = '';
+  }
+
+  const feeChallans = state.feeChallans.map((challan) =>
+    challan.paymentInstructions.includes('First Metropolitan Institutional Bank')
+      ? {
+          ...challan,
+          paymentInstructions: 'Please contact the school office for verified payment instructions.',
+        }
+      : challan
+  );
+  return { ...state, schoolSettings, feeChallans };
+}
+
 export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [state, setState] = useState<ERPDatabaseState>(INITIAL_ERP_STATE);
@@ -89,7 +136,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok) {
           const data = await res.json();
           setCurrentUser(data.user);
-          setState(data.state);
+          setState(withSchoolBranding(data.state));
           setToken(savedToken);
         } else {
           const errData = await res.json().catch(() => ({}));
@@ -125,7 +172,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sessionStorage.setItem(TOKEN_STORAGE_KEY, data.token);
       setToken(data.token);
       setCurrentUser(data.user);
-      setState(data.state);
+      setState(withSchoolBranding(data.state));
       setSessionExpired(false);
       addToast('Signed In', `Welcome back, ${data.user.fullName} (${data.user.role} Portal).`, 'success');
       setIsLoading(false);
@@ -234,7 +281,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast('Operation Failed', data.error || 'Could not complete request.', 'error');
         return { ok: false, error: data.error || 'Operation failed.' };
       }
-      setState(data.state);
+      setState(withSchoolBranding(data.state));
       // Sync currentUser if updated
       if (currentUser) {
         const updatedMe = data.state.users.find((u: User) => u.id === currentUser.id);

@@ -23,6 +23,9 @@ interface TeacherPortalProps {
   setActiveTab: (tab: string) => void;
 }
 
+const formatTeacherMoney = (amount: number, currency: string) =>
+  new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
+
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActiveTab }) => {
   const { state, currentUser, mutate, changePassword, exportCSV } = useERP();
 
@@ -137,6 +140,21 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [pwdStatus, setPwdStatus] = useState<string | null>(null);
+  const [feeCollectionSearch, setFeeCollectionSearch] = useState('');
+  const [feeCollectionStudentId, setFeeCollectionStudentId] = useState('');
+  const [feeCollectionChallanId, setFeeCollectionChallanId] = useState('');
+  const [feeCollectionAmount, setFeeCollectionAmount] = useState('');
+  const [teacherCashRequestKey, setTeacherCashRequestKey] = useState(
+    () => `teacher-cash-${currentUser?.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+  const [feeCollectionDate, setFeeCollectionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [feeCollectionNotes, setFeeCollectionNotes] = useState('');
+  const [selectedCashPaymentIds, setSelectedCashPaymentIds] = useState<string[]>([]);
+  const [cashHandoverAmount, setCashHandoverAmount] = useState('');
+  const [cashHandoverNote, setCashHandoverNote] = useState('');
+  const [cashHandoverRequestKey, setCashHandoverRequestKey] = useState(
+    () => `cash-handover-${currentUser?.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   // ---------------------------------------------------------------------------
   // 1. TEACHER WORKSPACE OVERVIEW
@@ -1575,6 +1593,227 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </tbody>
             </table>
           </div>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTab === 'fee-collection') {
+    const enabled = state.schoolSettings.teacherFeeCollectionEnabled;
+    const assignedSectionIds = new Set(mySections.map((section) => section.id));
+    const query = feeCollectionSearch.trim().toLocaleLowerCase();
+    const matchingStudents = query
+      ? state.studentProfiles
+          .filter((profile) => assignedSectionIds.has(profile.sectionId))
+          .map((profile) => ({
+            profile,
+            user: state.users.find((user) => user.id === profile.userId),
+          }))
+          .filter(
+            ({ profile, user }) =>
+              [user?.fullName, user?.id, profile.admissionNo]
+                .filter(Boolean)
+                .some((value) => value!.toLocaleLowerCase().includes(query))
+          )
+      : [];
+    const selectedStudent = state.studentProfiles.find(
+      (profile) => profile.userId === feeCollectionStudentId
+    );
+    const openChallans = selectedStudent
+      ? state.feeChallans.filter(
+          (challan) =>
+            challan.studentId === selectedStudent.userId &&
+            assignedSectionIds.has(challan.sectionId) &&
+            calculateChallanSummary(challan, state.payments, state.fines).remainingBalance > 0
+        )
+      : [];
+    const outstandingCollections = state.payments.filter(
+      (payment) =>
+        payment.recordedBy === currentUser?.id &&
+        payment.collectionSource === 'Teacher' &&
+        payment.cashHandoverStatus === 'Handover Pending'
+    );
+    const selectedHandoverPayments = outstandingCollections.filter((payment) =>
+      selectedCashPaymentIds.includes(payment.id)
+    );
+    const selectedHandoverTotal = selectedHandoverPayments.reduce(
+      (sum, payment) => sum + payment.amount,
+      0
+    );
+
+    return (
+      <div className="space-y-4">
+        <section className="ui-panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Finance · Assigned sections only</p>
+            <h1 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">Teacher cash collections</h1>
+            <p className="mt-1 text-xs text-slate-500">Record cash received from a parent and track the separate office handover.</p>
+          </div>
+          <span className={`w-fit rounded-full px-2.5 py-1 text-[10px] font-semibold ${enabled ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+            {enabled ? 'Authorized by administration' : 'Collection disabled'}
+          </span>
+        </section>
+
+        {!enabled ? (
+          <section className="ui-panel p-6 text-center text-xs text-slate-500">
+            Teacher fee collection is disabled in school settings. Contact an administrator if this access is required.
+          </section>
+        ) : (
+          <>
+            <section className="ui-panel space-y-3 p-4 sm:p-5">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Record cash from a parent</h2>
+                <p className="mt-1 text-[11px] text-slate-500">The payment is applied to the student’s fee balance once. The cash handover remains a separate reconciliation task.</p>
+              </div>
+              <label className="grid gap-1 text-xs font-medium">Step 1 · Search your assigned students
+                <input
+                  className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  value={feeCollectionSearch}
+                  onChange={(event) => {
+                    setFeeCollectionSearch(event.target.value);
+                    setFeeCollectionStudentId('');
+                    setFeeCollectionChallanId('');
+                  }}
+                  placeholder="Student name, student ID, or admission number"
+                />
+              </label>
+              {feeCollectionSearch.trim() && (
+                <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                  {matchingStudents.length ? matchingStudents.slice(0, 40).map(({ profile, user }) => (
+                    <button
+                      key={profile.userId}
+                      type="button"
+                      onClick={() => {
+                        setFeeCollectionStudentId(profile.userId);
+                        setFeeCollectionChallanId('');
+                      }}
+                      className={`flex min-h-11 w-full flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left last:border-0 dark:border-slate-800 ${feeCollectionStudentId === profile.userId ? 'bg-blue-50 dark:bg-blue-950/30' : ''}`}
+                    >
+                      <span className="text-xs font-semibold">{user?.fullName}</span>
+                      <span className="text-[10px] text-slate-500">{profile.admissionNo} · {state.classes.find((item) => item.id === profile.classId)?.name} · {state.sections.find((item) => item.id === profile.sectionId)?.name}</span>
+                    </button>
+                  )) : <p className="p-3 text-xs text-slate-500">No students in your assigned sections match.</p>}
+                </div>
+              )}
+
+              {selectedStudent && (
+                <form
+                  className="grid gap-3 border-t border-slate-200 pt-3 dark:border-slate-800 sm:grid-cols-2 xl:grid-cols-4"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    if (!feeCollectionChallanId || !feeCollectionAmount) return;
+                    const result = await mutate('RECORD_TEACHER_CASH', {
+                      challanId: feeCollectionChallanId,
+                      amount: Number(feeCollectionAmount),
+                      paymentDate: feeCollectionDate,
+                      notes: feeCollectionNotes,
+                      idempotencyKey: teacherCashRequestKey,
+                    }, 'Teacher Cash Collection Recorded');
+                    if (result.ok) {
+                      setFeeCollectionChallanId('');
+                      setFeeCollectionAmount('');
+                      setFeeCollectionNotes('');
+                      setFeeCollectionSearch('');
+                      setFeeCollectionStudentId('');
+                      setTeacherCashRequestKey(`teacher-cash-${currentUser?.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+                    }
+                  }}
+                >
+                  <label className="grid gap-1 text-xs font-medium sm:col-span-2">Step 2 · Select an outstanding challan
+                    <select
+                      className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950"
+                      value={feeCollectionChallanId}
+                      onChange={(event) => {
+                        const challan = openChallans.find((item) => item.id === event.target.value);
+                        setFeeCollectionChallanId(event.target.value);
+                        setFeeCollectionAmount(challan ? calculateChallanSummary(challan, state.payments, state.fines).remainingBalance.toFixed(2) : '');
+                      }}
+                      required
+                    >
+                      <option value="">Choose a challan</option>
+                      {openChallans.map((challan) => {
+                        const summary = calculateChallanSummary(challan, state.payments, state.fines);
+                        return <option key={challan.id} value={challan.id}>{challan.challanNo} · {challan.feePeriod} · due {challan.dueDate} · balance ${summary.remainingBalance.toFixed(2)}</option>;
+                      })}
+                    </select>
+                  </label>
+                  {!openChallans.length && <p className="text-xs text-slate-500 sm:col-span-2">No outstanding challans for this student.</p>}
+                  {feeCollectionChallanId && (
+                    <>
+                      <label className="grid gap-1 text-xs font-medium">Amount received
+                        <input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950" type="number" min="0.01" step="0.01" max={calculateChallanSummary(openChallans.find((item) => item.id === feeCollectionChallanId)!, state.payments, state.fines).remainingBalance} value={feeCollectionAmount} onChange={(event) => setFeeCollectionAmount(event.target.value)} required />
+                      </label>
+                      <label className="grid gap-1 text-xs font-medium">Collection date
+                        <input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950" type="date" value={feeCollectionDate} onChange={(event) => setFeeCollectionDate(event.target.value)} required />
+                      </label>
+                      <label className="grid gap-1 text-xs font-medium sm:col-span-2">Notes <input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950" value={feeCollectionNotes} onChange={(event) => setFeeCollectionNotes(event.target.value)} placeholder="Optional collection note" /></label>
+                      <div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-950 dark:bg-blue-950/30 dark:text-blue-100 sm:col-span-2">
+                        <b>Review:</b> ${Number(feeCollectionAmount || 0).toFixed(2)} cash received from {state.users.find((user) => user.id === feeCollectionStudentId)?.fullName}. This is attributed to your teacher account and appears once on the student’s balance.
+                      </div>
+                      <button type="submit" disabled={!feeCollectionAmount || Number(feeCollectionAmount) <= 0 || Number(feeCollectionAmount) > calculateChallanSummary(openChallans.find((item) => item.id === feeCollectionChallanId)!, state.payments, state.fines).remainingBalance} className="min-h-10 rounded-lg bg-[#315EFB] px-4 text-xs font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-1">Confirm cash collection</button>
+                    </>
+                  )}
+                </form>
+              )}
+            </section>
+
+            <section className="ui-panel overflow-hidden">
+              <div className="border-b border-slate-200 p-4 dark:border-slate-800">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">My recorded collections</h2>
+                <p className="mt-1 text-[11px] text-slate-500">Collections are already reflected in student balances. Select pending items to submit a cash handover.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-slate-800/60"><tr><th className="px-4 py-3">Handover</th><th className="px-4 py-3">Student · challan</th><th className="px-4 py-3">Collection date</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3">Receipt · status</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {state.payments.filter((payment) => payment.recordedBy === currentUser?.id && payment.collectionSource === 'Teacher').map((payment) => (
+                      <tr key={payment.id}>
+                        <td className="px-4 py-3">{payment.cashHandoverStatus === 'Handover Pending' ? <input aria-label={`Select ${payment.receiptNo} for cash handover`} type="checkbox" checked={selectedCashPaymentIds.includes(payment.id)} onChange={(event) => setSelectedCashPaymentIds((current) => event.target.checked ? [...current, payment.id] : current.filter((id) => id !== payment.id))} /> : payment.cashHandoverStatus}</td>
+                        <td className="px-4 py-3 font-semibold">{state.users.find((user) => user.id === payment.studentId)?.fullName}<span className="mt-0.5 block font-normal text-slate-500">{state.feeChallans.find((challan) => challan.id === payment.challanId)?.challanNo}</span></td>
+                        <td className="px-4 py-3 font-mono">{payment.paymentDate}</td>
+                        <td className="px-4 py-3 text-right font-mono">{formatTeacherMoney(payment.amount, state.schoolSettings.currency)}</td>
+                        <td className="px-4 py-3 font-mono">{payment.receiptNo}<span className="mt-0.5 block font-sans text-slate-500">{payment.cashHandoverStatus}</span></td>
+                      </tr>
+                    ))}
+                    {!state.payments.some((payment) => payment.recordedBy === currentUser?.id && payment.collectionSource === 'Teacher') && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-500">No cash collections recorded.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              {selectedCashPaymentIds.length > 0 && (
+                <form className="grid gap-2 border-t border-slate-200 p-4 dark:border-slate-800 sm:grid-cols-[1fr_1fr_auto]" onSubmit={async (event) => {
+                  event.preventDefault();
+                  const result = await mutate('SUBMIT_CASH_HANDOVER', {
+                    paymentIds: selectedCashPaymentIds,
+                    amountHandedOver: Number(cashHandoverAmount || selectedHandoverTotal),
+                    note: cashHandoverNote,
+                    idempotencyKey: cashHandoverRequestKey,
+                  }, 'Cash Handover Submitted');
+                  if (result.ok) {
+                    setSelectedCashPaymentIds([]);
+                    setCashHandoverAmount('');
+                    setCashHandoverNote('');
+                    setCashHandoverRequestKey(`cash-handover-${currentUser?.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+                  }
+                }}>
+                  <label className="grid gap-1 text-xs font-medium">Amount handed over · collected {formatTeacherMoney(selectedHandoverTotal, state.schoolSettings.currency)}<input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950" type="number" min="0" step="0.01" value={cashHandoverAmount || selectedHandoverTotal.toFixed(2)} onChange={(event) => setCashHandoverAmount(event.target.value)} /></label>
+                  <label className="grid gap-1 text-xs font-medium">Note required if amounts differ<input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950" value={cashHandoverNote} onChange={(event) => setCashHandoverNote(event.target.value)} /></label>
+                  <button type="submit" disabled={Math.abs(selectedHandoverTotal - Number(cashHandoverAmount || selectedHandoverTotal)) > 0.009 && !cashHandoverNote.trim()} className="self-end min-h-10 rounded-lg bg-[#315EFB] px-4 text-xs font-semibold text-white disabled:opacity-50">Submit cash handover</button>
+                </form>
+              )}
+            </section>
+            <section className="ui-panel overflow-hidden">
+              <div className="border-b border-slate-200 p-4 dark:border-slate-800"><h2 className="text-sm font-bold text-slate-900 dark:text-white">Handover history</h2><p className="mt-1 text-[11px] text-slate-500">Office confirmation reconciles cash only; it does not create another student payment.</p></div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(state.cashHandovers || []).map((handover) => (
+                  <div key={handover.id} className="flex flex-wrap items-start justify-between gap-2 p-4 text-xs">
+                    <div><b>{handover.id}</b><p className="mt-1 text-slate-500">Submitted {handover.submittedAt.slice(0, 10)} · {handover.paymentIds.length} payment(s)</p>{handover.history.map((entry, index) => <p key={`${entry.action}-${index}`} className="mt-1 text-[10px] text-slate-500">{entry.action} · {entry.actorName} · {entry.createdAt.slice(0, 10)}{entry.note ? ` · ${entry.note}` : ''}</p>)}</div>
+                    <div className="text-right"><b>{handover.status}</b><p className="mt-1">{formatTeacherMoney(handover.amountHandedOver, state.schoolSettings.currency)} / {formatTeacherMoney(handover.amountCollected, state.schoolSettings.currency)}</p>{handover.discrepancyNote && <p className="mt-1 max-w-64 text-amber-700">{handover.discrepancyNote}</p>}</div>
+                  </div>
+                ))}
+                {!(state.cashHandovers || []).length && <p className="p-4 text-xs text-slate-500">No handovers have been submitted.</p>}
+              </div>
+            </section>
+          </>
         )}
       </div>
     );

@@ -16,7 +16,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
-import { AureviaMark } from '../ui/AureviaMark.tsx';
+import { SchoolLogo } from '../ui/SchoolLogo.tsx';
 import { Sidebar, getRoleNavigationItems } from './Sidebar.tsx';
 import { AdminPortal } from '../portals/AdminPortal.tsx';
 import { TeacherPortal } from '../portals/TeacherPortal.tsx';
@@ -191,7 +191,6 @@ export const AppShell: React.FC = () => {
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--color-text-primary)] flex">
       <Sidebar
         schoolName={state.schoolSettings.name}
-        schoolCode={state.schoolSettings.code}
         userRole={currentUser?.role || 'Student'}
         userFullName={currentUser?.fullName || 'User'}
         userEmail={currentUser?.email || ''}
@@ -221,9 +220,10 @@ export const AppShell: React.FC = () => {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2 text-xs sm:text-sm truncate">
+            <div className="flex min-w-0 items-center gap-2 text-xs sm:text-sm">
+              <SchoolLogo size="sm" className="h-8 w-7 rounded bg-white p-0.5" />
               <span className="font-medium text-[#64748B] dark:text-slate-400 hidden sm:inline">
-                {state.schoolSettings.name}
+                {state.schoolSettings.name || 'Hussain High School'}
               </span>
               <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
               <span className="font-medium text-[#64748B] dark:text-slate-400 hidden md:inline">
@@ -523,7 +523,7 @@ export const AppShell: React.FC = () => {
         {/* Quiet Institutional Footer */}
         <footer className="px-4 sm:px-6 py-4 border-t border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)] flex flex-wrap items-center justify-between gap-2 no-print">
           <span>
-            © 2026 {state.schoolSettings.name} · {state.schoolSettings.motto}
+            © {new Date().getFullYear()} {state.schoolSettings.name} · {state.schoolSettings.motto}
           </span>
           <span className="font-mono text-[11px]">
             Signed in as {currentUser?.email}
@@ -537,7 +537,7 @@ export const AppShell: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <AureviaMark size="sm" variant="blue" />
+                <SchoolLogo size="sm" className="rounded-md bg-white p-0.5" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     {state.schoolSettings.name} Support &amp; Shortcuts
@@ -572,11 +572,14 @@ export const AppShell: React.FC = () => {
               </div>
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-white">
-                  Registrar &amp; Finance Contact
+                  School Contact Information
                 </div>
-                <div>Email: {state.schoolSettings.email}</div>
-                <div>Phone: {state.schoolSettings.phone}</div>
-                <div>Campus: {state.schoolSettings.address}</div>
+                {state.schoolSettings.email && <div>Email: {state.schoolSettings.email}</div>}
+                {state.schoolSettings.phone && <div>Phone: {state.schoolSettings.phone}</div>}
+                {state.schoolSettings.address && <div>Location: {state.schoolSettings.address}</div>}
+                {!state.schoolSettings.email && !state.schoolSettings.phone && (
+                  <div>Contact details will be added after confirmation by the school.</div>
+                )}
               </div>
             </div>
             <div className="flex justify-end pt-2">

@@ -26,6 +26,7 @@ export interface SchoolSettings {
   allowDecimalMarks: boolean;
   approvedLeaveCountsAsPresent: boolean;
   teacherCanViewFeeStatus: boolean;
+  teacherFeeCollectionEnabled: boolean;
   attendanceEditWindowDays: number;
   bankName: string;
   bankAccountTitle: string;
@@ -274,6 +275,37 @@ export interface PaymentRecord {
   recordedBy: string;
   notes: string;
   createdAt: string;
+  verificationStatus?: 'Confirmed' | 'Awaiting Verification' | 'Rejected';
+  collectionSource?: 'School Office' | 'Teacher' | 'Bank';
+  collectedBy?: string;
+  cashHandoverId?: string;
+  cashHandoverStatus?: 'Not Required' | 'Handover Pending' | 'Handover Submitted' | 'Handover Confirmed' | 'Discrepancy';
+  verifiedBy?: string;
+  verifiedAt?: string;
+  verificationNote?: string;
+  idempotencyKey?: string;
+}
+
+export interface CashHandover {
+  id: string;
+  teacherId: string;
+  paymentIds: string[];
+  amountCollected: number;
+  amountHandedOver: number;
+  submittedBy: string;
+  submittedAt: string;
+  idempotencyKey?: string;
+  status: 'Submitted' | 'Confirmed' | 'Discrepancy';
+  confirmedBy?: string;
+  confirmedAt?: string;
+  discrepancyNote?: string;
+  history: {
+    action: 'Submitted' | 'Confirmed' | 'Discrepancy';
+    actorId: string;
+    actorName: string;
+    note: string;
+    createdAt: string;
+  }[];
 }
 
 export interface FineRecord {
@@ -368,6 +400,7 @@ export interface ERPDatabaseState {
   feeStructures: FeeStructure[];
   feeChallans: FeeChallan[];
   payments: PaymentRecord[];
+  cashHandovers: CashHandover[];
   fines: FineRecord[];
   feedbackSubmissions: FeedbackSubmission[];
   announcements: Announcement[];
@@ -393,7 +426,7 @@ export function calculateChallanSummary(
   challan: FeeChallan,
   allPayments: PaymentRecord[],
   allFines: FineRecord[],
-  referenceDate = '2026-10-21'
+  referenceDate = new Date().toISOString().slice(0, 10)
 ): ChallanFinancialSummary {
   if (challan.status === 'Cancelled') {
     return {
@@ -415,7 +448,12 @@ export function calculateChallanSummary(
   const discountAmount = Math.min(subtotalCharges + linkedFinesTotal, Math.max(0, Number(challan.discountAmount || 0)));
   const netPayable = Math.max(0, subtotalCharges + linkedFinesTotal - discountAmount);
 
-  const challanPayments = allPayments.filter((p) => p.challanId === challan.id);
+  const challanPayments = allPayments.filter(
+    (p) =>
+      p.challanId === challan.id &&
+      p.verificationStatus !== 'Awaiting Verification' &&
+      p.verificationStatus !== 'Rejected'
+  );
   const amountPaid = challanPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const remainingBalance = Math.max(0, Number((netPayable - amountPaid).toFixed(2)));
 

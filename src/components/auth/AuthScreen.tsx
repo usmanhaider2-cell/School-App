@@ -12,9 +12,13 @@ import {
   Moon,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
-import { AureviaMark } from '../ui/AureviaMark.tsx';
+import { SchoolLogo } from '../ui/SchoolLogo.tsx';
 
-export const AuthScreen: React.FC = () => {
+interface AuthScreenProps {
+  onBackToHome?: () => void;
+}
+
+export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
   const {
     state,
     login,
@@ -27,8 +31,8 @@ export const AuthScreen: React.FC = () => {
   } = useERP();
 
   const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>('login');
-  const [identifier, setIdentifier] = useState('admin@aurevia.edu');
-  const [password, setPassword] = useState('Aurevia@2026');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
 
@@ -67,10 +71,7 @@ export const AuthScreen: React.FC = () => {
       return;
     }
     setSubmitting(true);
-    const normalizedEmail = resetEmail
-      .trim()
-      .toLowerCase()
-      .replace(/@(student\.)?aurevia\.edu$/, '@$1northstar.edu');
+    const normalizedEmail = resetEmail.trim().toLowerCase();
     const res = await requestPasswordReset(normalizedEmail);
     setSubmitting(false);
     if (!res.ok) {
@@ -91,10 +92,7 @@ export const AuthScreen: React.FC = () => {
       return;
     }
     setSubmitting(true);
-    const normalizedEmail = resetEmail
-      .trim()
-      .toLowerCase()
-      .replace(/@(student\.)?aurevia\.edu$/, '@$1northstar.edu');
+    const normalizedEmail = resetEmail.trim().toLowerCase();
     const res = await confirmPasswordReset(normalizedEmail, resetToken.trim(), newPassword);
     setSubmitting(false);
     if (!res.ok) {
@@ -107,7 +105,7 @@ export const AuthScreen: React.FC = () => {
     setSuccessMsg('Password updated. You can now sign in with your new credentials.');
   };
 
-  const schoolName = state.schoolSettings.name || 'Aurevia Education';
+  const schoolName = state.schoolSettings.name || 'Hussain High School';
 
   return (
     <div className="min-h-screen bg-[#F6F8FC] dark:bg-slate-950 flex flex-col lg:flex-row">
@@ -136,13 +134,13 @@ export const AuthScreen: React.FC = () => {
         <div className="relative z-10 max-w-lg">
           {/* Brand Identity Lockup */}
           <div className="flex items-center gap-3.5">
-            <AureviaMark size="lg" variant="light" />
+            <SchoolLogo size="md" className="rounded-lg bg-white p-1" />
             <div>
               <div className="text-lg font-bold tracking-tight text-white">
                 {schoolName}
               </div>
               <div className="text-xs text-slate-300">
-                Institutional Platform · Academic Year 2026–2027
+                School Portal · Academic Year {state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.name || 'Current Session'}
               </div>
             </div>
           </div>
@@ -188,16 +186,26 @@ export const AuthScreen: React.FC = () => {
       </div>
 
       {/* Right Authentication Form Area */}
-      <div className="flex-1 flex items-center justify-center p-4 sm:p-8 lg:p-12">
-        <div className="w-full max-w-[440px] bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 sm:p-8 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
+      <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 lg:p-12">
+        <div className="w-full max-w-[440px]">
+          {onBackToHome && (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="mb-3 text-xs font-semibold text-[#2444A1] hover:underline dark:text-blue-300"
+            >
+              ← Back to school homepage
+            </button>
+          )}
+        <div className="w-full bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 sm:p-8 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
           {/* Mobile Brand Header */}
           <div className="flex items-center justify-between gap-3 mb-6 pb-5 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-3 min-w-0">
-              <AureviaMark size="md" variant="blue" />
+              <SchoolLogo size="sm" className="rounded-md bg-white p-0.5" />
               <div className="min-w-0">
                 <div className="text-sm font-bold text-slate-900 dark:text-white">{schoolName}</div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {state.schoolSettings.motto || 'Clarity, Character, and Academic Excellence'}
+                  {state.schoolSettings.motto || 'WE FULFILL THE DREAMS OF IQBAL'}
                 </div>
               </div>
             </div>
@@ -261,7 +269,7 @@ export const AuthScreen: React.FC = () => {
                     type="text"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="e.g. admin@aurevia.edu or v.sterling"
+                    placeholder="Enter your school email or username"
                     className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
                     required
                   />
@@ -352,7 +360,7 @@ export const AuthScreen: React.FC = () => {
                   type="email"
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="name@aurevia.edu"
+                  placeholder="Registered school email address"
                   className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
                   required
                 />
@@ -446,6 +454,7 @@ export const AuthScreen: React.FC = () => {
               </div>
             </form>
           )}
+        </div>
         </div>
       </div>
     </div>

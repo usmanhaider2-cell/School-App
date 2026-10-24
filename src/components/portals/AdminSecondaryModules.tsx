@@ -25,6 +25,8 @@ import {
   Search,
   SlidersHorizontal,
   X,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import {
@@ -121,6 +123,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
   const [pwdMsg, setPwdMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Audit search
@@ -861,6 +864,10 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             marks={state.studentMarks}
             subjects={state.subjects}
             schoolSettings={state.schoolSettings}
+            academicYearName={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.name}
+            academicYearStartDate={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.startDate}
+            academicYearEndDate={state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.endDate}
+            evaluations={state.studentEvaluations}
             onClose={() => setShowReportCardForStudent(null)}
           />
         )}
@@ -1440,7 +1447,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             Institutional Branding, Academic Policies & Permission Rules
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Changes update the application shell, challan bank headers, attendance calculations, and teacher fee visibility immediately.
+            Changes update school branding, printed challans, attendance calculations, and teacher fee visibility immediately. Add only verified contact and banking details.
           </p>
         </div>
 
@@ -1470,6 +1477,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
               type="email"
               value={schoolForm.email}
               onChange={(e) => setSchoolForm({ ...schoolForm, email: e.target.value })}
+              placeholder="Add verified school email"
               className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
             />
           </div>
@@ -1479,6 +1487,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
               type="text"
               value={schoolForm.phone}
               onChange={(e) => setSchoolForm({ ...schoolForm, phone: e.target.value })}
+              placeholder="Add verified school phone"
               className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
             />
           </div>
@@ -1488,11 +1497,12 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
               type="text"
               value={schoolForm.address}
               onChange={(e) => setSchoolForm({ ...schoolForm, address: e.target.value })}
+              placeholder="Street address (optional)"
               className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
             />
           </div>
           <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Designated Bank Name</label>
+            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Verified Bank Name (optional)</label>
             <input
               type="text"
               value={schoolForm.bankName}
@@ -1501,7 +1511,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             />
           </div>
           <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Bank Account / IBAN</label>
+            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Verified Bank Account / IBAN (optional)</label>
             <input
               type="text"
               value={schoolForm.bankAccountNo}
@@ -1546,6 +1556,19 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             />
             <span>Authorize Class Teachers to view summary student fee status indicator (paid/overdue)</span>
           </label>
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={schoolForm.teacherFeeCollectionEnabled}
+              onChange={(e) =>
+                setSchoolForm({ ...schoolForm, teacherFeeCollectionEnabled: e.target.checked })
+              }
+              className="mt-0.5 rounded border-slate-300 text-indigo-600"
+            />
+            <span>
+              Authorize teachers to record cash received from students in their assigned sections and submit cash handovers. Administrators retain verification and reconciliation authority.
+            </span>
+          </label>
         </div>
 
         <button
@@ -1564,8 +1587,16 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwdMsg(null);
-    if (newPwd.length < 8) {
-      setPwdMsg({ type: 'err', text: 'New password must be at least 8 characters long.' });
+    if (
+      newPwd.length < 8 ||
+      !/[a-z]/.test(newPwd) ||
+      !/[A-Z]/.test(newPwd) ||
+      !/\d/.test(newPwd)
+    ) {
+      setPwdMsg({
+        type: 'err',
+        text: 'Password must be at least 8 characters and include uppercase, lowercase, and numeric characters.',
+      });
       return;
     }
     if (newPwd !== confirmPwd) {
@@ -1576,7 +1607,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
     if (!res.ok) {
       setPwdMsg({ type: 'err', text: res.error || 'Password update failed.' });
     } else {
-      setPwdMsg({ type: 'ok', text: 'Password updated and re-hashed with scrypt salt.' });
+      setPwdMsg({ type: 'ok', text: 'Your password has been updated successfully.' });
       setCurrentPwd('');
       setNewPwd('');
       setConfirmPwd('');
@@ -1613,37 +1644,52 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             Current Password
           </label>
           <input
-            type="password"
+            type={showPasswords ? 'text' : 'password'}
             value={currentPwd}
             onChange={(e) => setCurrentPwd(e.target.value)}
+            autoComplete="current-password"
             className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
             required
           />
         </div>
         <div>
           <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-            New Password (min 8 characters)
+            New Password
           </label>
           <input
-            type="password"
+            type={showPasswords ? 'text' : 'password'}
             value={newPwd}
             onChange={(e) => setNewPwd(e.target.value)}
+            autoComplete="new-password"
             className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
             required
           />
+          <p className="mt-1 text-[11px] text-slate-500">
+            At least 8 characters, including uppercase, lowercase, and a number.
+          </p>
         </div>
         <div>
           <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
             Confirm New Password
           </label>
           <input
-            type="password"
+            type={showPasswords ? 'text' : 'password'}
             value={confirmPwd}
             onChange={(e) => setConfirmPwd(e.target.value)}
+            autoComplete="new-password"
             className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
             required
           />
         </div>
+        <button
+          type="button"
+          onClick={() => setShowPasswords((visible) => !visible)}
+          aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+        >
+          {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          {showPasswords ? 'Hide passwords' : 'Show passwords'}
+        </button>
         <button
           type="submit"
           className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"

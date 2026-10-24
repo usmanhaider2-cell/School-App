@@ -52,6 +52,19 @@ function createCredential(userId: string, plainPassword: string): CredentialReco
   };
 }
 
+function hasUserManagementPermission(user: User): boolean {
+  return user.role === 'Admin' &&
+    (user.permissions?.includes('ALL_MODULES') === true ||
+      user.permissions?.includes('MANAGE_USERS') === true);
+}
+
+function passwordMeetsRequirements(password: string): boolean {
+  return password.length >= 8 &&
+    /[a-z]/.test(password) &&
+    /[A-Z]/.test(password) &&
+    /\d/.test(password);
+}
+
 function loadDatabase(): PersistedStorage {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -61,8 +74,62 @@ function loadDatabase(): PersistedStorage {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as PersistedStorage;
       if (parsed && parsed.erp && parsed.credentials) {
-        if (parsed.erp.schoolSettings?.name === 'Northstar Academy') {
-          parsed.erp.schoolSettings = structuredClone(INITIAL_ERP_STATE.schoolSettings);
+        const settings = parsed.erp.schoolSettings;
+        let brandingUpdated = false;
+        if (
+          settings.name === 'Northstar Academy' ||
+          settings.name === 'Aurevia Education' ||
+          settings.name === 'Northstar'
+        ) {
+          settings.name = INITIAL_ERP_STATE.schoolSettings.name;
+          brandingUpdated = true;
+        }
+        if (
+          settings.motto === 'Clarity, Scholarship, Institutional Excellence' ||
+          settings.motto === 'Clarity, Character, and Academic Excellence'
+        ) {
+          settings.motto = INITIAL_ERP_STATE.schoolSettings.motto;
+          brandingUpdated = true;
+        }
+        if (
+          settings.address === '450 Lexington Collegiate Ave, New York, NY 10017' ||
+          settings.address === 'New York, NY'
+        ) {
+          settings.address = INITIAL_ERP_STATE.schoolSettings.address;
+          brandingUpdated = true;
+        }
+        if (settings.timezone === 'America/New_York') {
+          settings.timezone = INITIAL_ERP_STATE.schoolSettings.timezone;
+          brandingUpdated = true;
+        }
+        if (settings.email === 'registrar@aurevia.edu') {
+          settings.email = '';
+          brandingUpdated = true;
+        }
+        if (settings.phone === '+1 (212) 555-0194') {
+          settings.phone = '';
+          brandingUpdated = true;
+        }
+        if (settings.bankName === 'First Metropolitan Institutional Bank') {
+          settings.bankName = '';
+          brandingUpdated = true;
+        }
+        if (settings.bankAccountTitle === 'Aurevia Education Tuition & Endowment Trust') {
+          settings.bankAccountTitle = '';
+          brandingUpdated = true;
+        }
+        if (settings.bankAccountNo === 'US89-FMIB-0049-8821-9012') {
+          settings.bankAccountNo = '';
+          brandingUpdated = true;
+        }
+        (parsed.erp.feeChallans || []).forEach((challan) => {
+          if (challan.paymentInstructions.includes('First Metropolitan Institutional Bank')) {
+            challan.paymentInstructions =
+              'Please contact the school office for verified payment instructions.';
+            brandingUpdated = true;
+          }
+        });
+        if (brandingUpdated) {
           fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
         }
         return parsed;
@@ -86,6 +153,8 @@ function loadDatabase(): PersistedStorage {
 }
 
 let dbStorage: PersistedStorage = loadDatabase();
+dbStorage.erp.cashHandovers ||= [];
+dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
 
 function saveDatabase() {
   try {
@@ -184,12 +253,15 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
       studentMarks: erp.studentMarks.filter((mk) => allowedStudentIds.has(mk.studentId)),
       studentEvaluations: erp.studentEvaluations.filter((ev) => allowedStudentIds.has(ev.studentId)),
       feeStructures: [],
-      feeChallans: erp.schoolSettings.teacherCanViewFeeStatus
+      feeChallans:
+        erp.schoolSettings.teacherCanViewFeeStatus || erp.schoolSettings.teacherFeeCollectionEnabled
         ? syncedChallans.filter((c) => allowedStudentIds.has(c.studentId))
         : [],
-      payments: erp.schoolSettings.teacherCanViewFeeStatus
+      payments:
+        erp.schoolSettings.teacherCanViewFeeStatus || erp.schoolSettings.teacherFeeCollectionEnabled
         ? erp.payments.filter((p) => allowedStudentIds.has(p.studentId))
         : [],
+      cashHandovers: erp.cashHandovers.filter((handover) => handover.teacherId === user.id),
       fines: erp.schoolSettings.teacherCanViewFeeStatus
         ? erp.fines.filter((f) => allowedStudentIds.has(f.studentId))
         : [],
@@ -247,6 +319,7 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
     feeStructures: erp.feeStructures.filter((fs) => fs.classId === myClassId),
     feeChallans: syncedChallans.filter((c) => c.studentId === user.id && c.status !== 'Draft'),
     payments: erp.payments.filter((p) => p.studentId === user.id),
+    cashHandovers: [],
     fines: erp.fines.filter((f) => f.studentId === user.id),
     feedbackSubmissions: erp.feedbackSubmissions.filter((fb) => fb.submittedBy === user.id),
     announcements: erp.announcements.filter(
@@ -394,8 +467,8 @@ async function startServer() {
     if (!email || !resetToken || !newPassword) {
       return res.status(400).json({ error: 'Email, verification token, and new password are required.' });
     }
-    if (String(newPassword).length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    if (!passwordMeetsRequirements(String(newPassword))) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
     }
     const user = dbStorage.erp.users.find((u) => u.email.toLowerCase() === String(email).trim().toLowerCase());
     if (!user) {
@@ -421,8 +494,8 @@ async function startServer() {
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Current password and new password are required.' });
     }
-    if (String(newPassword).length < 8) {
-      return res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+    if (!passwordMeetsRequirements(String(newPassword))) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
     }
     const cred = dbStorage.credentials[user.id];
     if (!cred || hashPassword(String(currentPassword), cred.salt) !== cred.passwordHash) {
@@ -440,12 +513,19 @@ async function startServer() {
     const { action, payload } = req.body || {};
     const erp = dbStorage.erp;
 
+    if (
+      actor.role === 'Admin' &&
+      !actor.permissions?.some((permission) => permission !== 'VIEW_REPORTS')
+    ) {
+      return res.status(403).json({ error: 'This administrator account has report-only access.' });
+    }
+
     try {
       switch (action) {
         // 1. ADMIN: CREATE OR UPDATE USER (STUDENT / TEACHER / ADMIN)
         case 'CREATE_USER': {
-          if (actor.role !== 'Admin') {
-            return res.status(403).json({ error: 'Only Administrators are authorized to create user accounts.' });
+          if (!hasUserManagementPermission(actor)) {
+            return res.status(403).json({ error: 'The Manage Users permission is required to create user accounts.' });
           }
           const {
             role,
@@ -461,8 +541,23 @@ async function startServer() {
           if (!fullName || !email || !username || !role) {
             return res.status(400).json({ error: 'Full name, email, username, and role are required.' });
           }
+          if (!['Student', 'Teacher', 'Admin'].includes(role)) {
+            return res.status(400).json({ error: 'Select a supported account role.' });
+          }
+          if (role === 'Admin' && !hasUserManagementPermission(actor)) {
+            return res.status(403).json({ error: 'You are not authorized to create administrator accounts.' });
+          }
+          if (!passwordMeetsRequirements(String(password || ''))) {
+            return res.status(400).json({ error: 'Initial password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
+          }
           const emailLower = String(email).trim().toLowerCase();
           const usernameLower = String(username).trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+            return res.status(400).json({ error: 'Enter a valid email address.' });
+          }
+          if (!/^[a-zA-Z0-9._-]{3,32}$/.test(usernameLower)) {
+            return res.status(400).json({ error: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.' });
+          }
           if (erp.users.some((u) => u.email.toLowerCase() === emailLower)) {
             return res.status(400).json({ error: `Email "${email}" is already assigned to another user.` });
           }
@@ -473,6 +568,14 @@ async function startServer() {
           if (role === 'Student') {
             if (!studentDetails?.admissionNo || !studentDetails?.classId || !studentDetails?.sectionId) {
               return res.status(400).json({ error: 'Admission number, class, and section are required for students.' });
+            }
+            const section = erp.sections.find((item) => item.id === studentDetails.sectionId);
+            if (
+              !erp.classes.some((item) => item.id === studentDetails.classId) ||
+              !section ||
+              section.classId !== studentDetails.classId
+            ) {
+              return res.status(400).json({ error: 'Select a valid section belonging to the chosen class.' });
             }
             if (
               erp.studentProfiles.some(
@@ -513,10 +616,11 @@ async function startServer() {
             lastLoginAt: null,
             createdAt: nowIso,
             updatedAt: nowIso,
+            ...(role === 'Admin' ? { permissions: ['VIEW_REPORTS'] } : {}),
           };
 
           erp.users.push(newUser);
-          dbStorage.credentials[newUserId] = createCredential(newUserId, String(password || 'Northstar@2026'));
+          dbStorage.credentials[newUserId] = createCredential(newUserId, String(password));
 
           if (role === 'Student' && studentDetails) {
             erp.studentProfiles.push({
@@ -529,7 +633,7 @@ async function startServer() {
               classId: studentDetails.classId,
               sectionId: studentDetails.sectionId,
               admissionDate: studentDetails.admissionDate || nowIso.slice(0, 10),
-              address: studentDetails.address || 'New York, NY',
+              address: studentDetails.address || '',
               guardianName: studentDetails.guardianName || 'Guardian',
               guardianRelation: studentDetails.guardianRelation || 'Parent',
               guardianPhone: studentDetails.guardianPhone || phone || '',
@@ -572,12 +676,18 @@ async function startServer() {
 
         // 2. ADMIN: UPDATE USER STATUS OR DETAILS
         case 'UPDATE_USER_STATUS': {
-          if (actor.role !== 'Admin') {
-            return res.status(403).json({ error: 'Only Administrators can modify account statuses.' });
+          if (!hasUserManagementPermission(actor)) {
+            return res.status(403).json({ error: 'The Manage Users permission is required to modify account statuses.' });
           }
           const { userId, status } = payload;
           const target = erp.users.find((u) => u.id === userId);
           if (!target) return res.status(404).json({ error: 'User not found.' });
+          if (!['Active', 'Inactive', 'Archived'].includes(status)) {
+            return res.status(400).json({ error: 'Select a supported account status.' });
+          }
+          if (target.role === 'Admin' && !hasUserManagementPermission(actor)) {
+            return res.status(403).json({ error: 'You are not authorized to manage administrator accounts.' });
+          }
           if (target.id === actor.id && status !== 'Active') {
             return res.status(400).json({ error: 'You cannot deactivate your own active administrator account.' });
           }
@@ -589,14 +699,20 @@ async function startServer() {
         }
 
         case 'ADMIN_RESET_USER_PASSWORD': {
-          if (actor.role !== 'Admin') {
-            return res.status(403).json({ error: 'Only Administrators can perform administrative password resets.' });
+          if (!hasUserManagementPermission(actor)) {
+            return res.status(403).json({ error: 'The Manage Users permission is required to reset account passwords.' });
           }
           const { userId, newPassword } = payload;
           const target = erp.users.find((u) => u.id === userId);
           if (!target) return res.status(404).json({ error: 'User not found.' });
-          if (!newPassword || String(newPassword).length < 8) {
-            return res.status(400).json({ error: 'Temporary password must be at least 8 characters.' });
+          if (target.id === actor.id) {
+            return res.status(400).json({ error: 'Use Account Security to change your own password.' });
+          }
+          if (target.role === 'Admin' && !hasUserManagementPermission(actor)) {
+            return res.status(403).json({ error: 'You are not authorized to reset administrator passwords.' });
+          }
+          if (!passwordMeetsRequirements(String(newPassword || ''))) {
+            return res.status(400).json({ error: 'Temporary password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
           }
           dbStorage.credentials[target.id] = createCredential(target.id, String(newPassword));
           erp.notifications.unshift({
@@ -1112,25 +1228,59 @@ async function startServer() {
           if (actor.role !== 'Admin') {
             return res.status(403).json({ error: 'Only Administrators are authorized to record fee payments.' });
           }
-          const { challanId, amount, paymentDate, method, referenceNo, notes } = payload;
+          const {
+            challanId,
+            amount,
+            paymentDate,
+            method,
+            referenceNo,
+            notes,
+            idempotencyKey,
+          } = payload;
+          const normalizedMethod = String(method || 'Cash Counter');
+          if (
+            idempotencyKey &&
+            erp.payments.some((payment) => payment.idempotencyKey === String(idempotencyKey))
+          ) {
+            break;
+          }
+          if (!['Cash Counter', 'Bank Transfer', 'Bank Challan Deposit', 'Demand Draft'].includes(normalizedMethod)) {
+            return res.status(400).json({ error: 'Choose a supported payment method.' });
+          }
+          if (normalizedMethod !== 'Cash Counter' && !String(referenceNo || '').trim()) {
+            return res.status(400).json({ error: 'A transaction reference is required for non-cash payments.' });
+          }
           const challan = erp.feeChallans.find((c) => c.id === challanId);
           if (!challan) return res.status(404).json({ error: 'Challan not found.' });
 
           const summary = calculateChallanSummary(challan, erp.payments, erp.fines);
           const payAmt = Number(amount);
-          if (isNaN(payAmt) || payAmt <= 0) {
-            return res.status(400).json({ error: 'Payment amount must be greater than zero.' });
+          if (
+            !Number.isFinite(payAmt) ||
+            payAmt <= 0 ||
+            Math.abs(payAmt * 100 - Math.round(payAmt * 100)) > 0.000001
+          ) {
+            return res.status(400).json({ error: 'Payment amount must be positive and use no more than two decimal places.' });
           }
           if (payAmt > summary.remainingBalance) {
             return res.status(400).json({
               error: `Payment amount ($${payAmt.toFixed(2)}) exceeds the remaining challan balance ($${summary.remainingBalance.toFixed(2)}).`,
             });
           }
-          if (referenceNo && erp.payments.some((p) => p.referenceNo && p.referenceNo.toLowerCase() === String(referenceNo).trim().toLowerCase())) {
+          if (
+            referenceNo &&
+            erp.payments.some(
+              (p) =>
+                p.referenceNo &&
+                p.referenceNo.toLowerCase() === String(referenceNo).trim().toLowerCase() &&
+                p.verificationStatus !== 'Rejected'
+            )
+          ) {
             return res.status(400).json({ error: `Duplicate transaction reference number "${referenceNo}" detected.` });
           }
 
           const receiptNo = `NSA-RCP-2026-${String(505 + erp.payments.length).padStart(4, '0')}`;
+          const isOfficeCash = normalizedMethod === 'Cash Counter';
           erp.payments.unshift({
             id: `pay-${Date.now()}`,
             receiptNo,
@@ -1138,12 +1288,28 @@ async function startServer() {
             studentId: challan.studentId,
             amount: payAmt,
             paymentDate: paymentDate || new Date().toISOString().slice(0, 10),
-            method: method || 'Bank Transfer',
+            method: normalizedMethod as ERPDatabaseState['payments'][number]['method'],
             referenceNo: String(referenceNo || `REF-${Date.now().toString().slice(-6)}`).trim(),
             recordedBy: actor.id,
             notes: String(notes || '').trim(),
             createdAt: new Date().toISOString(),
+            verificationStatus: isOfficeCash ? 'Confirmed' : 'Awaiting Verification',
+            collectionSource: isOfficeCash ? 'School Office' : 'Bank',
+            collectedBy: actor.id,
+            cashHandoverStatus: 'Not Required',
+            idempotencyKey: idempotencyKey ? String(idempotencyKey) : undefined,
           });
+
+          if (!isOfficeCash) {
+            addAuditLog(
+              actor,
+              'Submitted Payment for Verification',
+              'Finance',
+              `${receiptNo} (${challan.challanNo})`,
+              `Submitted $${payAmt.toFixed(2)} via ${normalizedMethod}; funds are not applied to the balance until verified.`
+            );
+            break;
+          }
 
           const updatedSummary = calculateChallanSummary(challan, erp.payments, erp.fines);
           challan.status = updatedSummary.computedStatus;
@@ -1173,7 +1339,264 @@ async function startServer() {
             'Recorded Fee Payment',
             'Finance',
             `${receiptNo} (${challan.challanNo})`,
-            `Recorded $${payAmt.toFixed(2)} via ${method}. New status: ${updatedSummary.computedStatus}.`
+            `Recorded $${payAmt.toFixed(2)} via ${normalizedMethod}. New status: ${updatedSummary.computedStatus}.`
+          );
+          break;
+        }
+
+        case 'VERIFY_BANK_PAYMENT': {
+          if (actor.role !== 'Admin') {
+            return res.status(403).json({ error: 'Only Administrators can verify manual bank payments.' });
+          }
+          const { paymentId, decision, note } = payload;
+          const payment = erp.payments.find((item) => item.id === paymentId);
+          if (!payment) return res.status(404).json({ error: 'Payment record not found.' });
+          if (payment.verificationStatus !== 'Awaiting Verification') {
+            return res.status(409).json({ error: 'This payment is no longer awaiting verification.' });
+          }
+          if (decision !== 'confirm' && decision !== 'reject') {
+            return res.status(400).json({ error: 'Choose whether to confirm or reject this transfer.' });
+          }
+          const challan = erp.feeChallans.find((item) => item.id === payment.challanId);
+          if (decision === 'confirm' && challan) {
+            const summary = calculateChallanSummary(challan, erp.payments, erp.fines);
+            if (payment.amount > summary.remainingBalance) {
+              return res.status(409).json({
+                error: 'The remaining challan balance is lower than this transfer. Reject or investigate it instead of over-applying the payment.',
+              });
+            }
+          }
+          payment.verificationStatus = decision === 'confirm' ? 'Confirmed' : 'Rejected';
+          payment.verifiedBy = actor.id;
+          payment.verifiedAt = new Date().toISOString();
+          payment.verificationNote = String(note || '').trim();
+          if (challan && decision === 'confirm') {
+            const summary = calculateChallanSummary(challan, erp.payments, erp.fines);
+            challan.status = summary.computedStatus;
+            if (summary.remainingBalance <= 0) {
+              erp.fines.forEach((fine) => {
+                if (fine.challanId === challan.id && fine.status === 'Unpaid') fine.status = 'Paid';
+              });
+            }
+          }
+          addAuditLog(
+            actor,
+            decision === 'confirm' ? 'Verified Bank Payment' : 'Rejected Bank Payment',
+            'Finance',
+            `${payment.receiptNo} (${payment.referenceNo})`,
+            `Manual transfer of $${payment.amount.toFixed(2)} ${decision === 'confirm' ? 'verified' : 'rejected'}.${payment.verificationNote ? ` Note: ${payment.verificationNote}` : ''}`
+          );
+          break;
+        }
+
+        case 'RECORD_TEACHER_CASH': {
+          if (actor.role !== 'Teacher' || !erp.schoolSettings.teacherFeeCollectionEnabled) {
+            return res.status(403).json({ error: 'Teacher fee collection is not enabled for this account.' });
+          }
+          const {
+            challanId,
+            amount,
+            paymentDate,
+            referenceNo,
+            notes,
+            idempotencyKey,
+          } = payload;
+          if (
+            idempotencyKey &&
+            erp.payments.some((payment) => payment.idempotencyKey === String(idempotencyKey))
+          ) {
+            break;
+          }
+          const challan = erp.feeChallans.find((item) => item.id === challanId);
+          if (!challan) return res.status(404).json({ error: 'Challan not found.' });
+          const allowedSection = erp.sections.some(
+            (section) =>
+              section.id === challan.sectionId &&
+              section.classId === challan.classId &&
+              section.classTeacherId === actor.id
+          ) || erp.teacherAssignments.some(
+            (assignment) =>
+              assignment.teacherId === actor.id &&
+              assignment.classId === challan.classId &&
+              assignment.sectionId === challan.sectionId
+          );
+          if (!allowedSection) {
+            return res.status(403).json({ error: 'You may only collect cash for students in your assigned sections.' });
+          }
+          const student = erp.studentProfiles.find((profile) => profile.userId === challan.studentId);
+          if (!student || student.classId !== challan.classId || student.sectionId !== challan.sectionId) {
+            return res.status(400).json({ error: 'The student is no longer enrolled in this challan’s section.' });
+          }
+          const payAmt = Number(amount);
+          const summary = calculateChallanSummary(challan, erp.payments, erp.fines);
+          if (
+            !Number.isFinite(payAmt) ||
+            payAmt <= 0 ||
+            Math.abs(payAmt * 100 - Math.round(payAmt * 100)) > 0.000001
+          ) {
+            return res.status(400).json({ error: 'Payment amount must be positive and use no more than two decimal places.' });
+          }
+          if (payAmt > summary.remainingBalance) {
+            return res.status(400).json({
+              error: `Payment amount ($${payAmt.toFixed(2)}) exceeds the remaining challan balance ($${summary.remainingBalance.toFixed(2)}).`,
+            });
+          }
+          const normalizedReference = String(referenceNo || '').trim();
+          if (
+            normalizedReference &&
+            erp.payments.some(
+              (payment) =>
+                payment.referenceNo.toLowerCase() === normalizedReference.toLowerCase() &&
+                payment.verificationStatus !== 'Rejected'
+            )
+          ) {
+            return res.status(400).json({ error: `Duplicate transaction reference number "${normalizedReference}" detected.` });
+          }
+          const receiptNo = `NSA-RCP-2026-${String(505 + erp.payments.length).padStart(4, '0')}`;
+          erp.payments.unshift({
+            id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            receiptNo,
+            challanId: challan.id,
+            studentId: challan.studentId,
+            amount: payAmt,
+            paymentDate: paymentDate || new Date().toISOString().slice(0, 10),
+            method: 'Cash Counter',
+            referenceNo: normalizedReference || receiptNo,
+            recordedBy: actor.id,
+            notes: String(notes || '').trim(),
+            createdAt: new Date().toISOString(),
+            verificationStatus: 'Confirmed',
+            collectionSource: 'Teacher',
+            collectedBy: actor.id,
+            cashHandoverStatus: 'Handover Pending',
+            idempotencyKey: idempotencyKey ? String(idempotencyKey) : undefined,
+          });
+          challan.status = calculateChallanSummary(challan, erp.payments, erp.fines).computedStatus;
+          addAuditLog(
+            actor,
+            'Recorded Teacher Cash Collection',
+            'Finance',
+            `${receiptNo} (${challan.challanNo})`,
+            `Recorded $${payAmt.toFixed(2)} from ${student.userId}; cash handover remains pending.`
+          );
+          break;
+        }
+
+        case 'SUBMIT_CASH_HANDOVER': {
+          if (actor.role !== 'Teacher' || !erp.schoolSettings.teacherFeeCollectionEnabled) {
+            return res.status(403).json({ error: 'Teacher cash handover submission is not enabled for this account.' });
+          }
+          const { paymentIds, amountHandedOver, note, idempotencyKey } = payload;
+          if (
+            idempotencyKey &&
+            erp.cashHandovers.some((handover) => handover.idempotencyKey === String(idempotencyKey))
+          ) {
+            break;
+          }
+          const ids = Array.isArray(paymentIds) ? Array.from(new Set(paymentIds.map(String))) : [];
+          if (!ids.length) return res.status(400).json({ error: 'Select at least one collected payment to hand over.' });
+          const selectedPayments = ids.map((id: string) =>
+            erp.payments.find((payment) => payment.id === id)
+          );
+          if (selectedPayments.some((payment: (typeof erp.payments)[number] | undefined) =>
+            !payment ||
+            payment.recordedBy !== actor.id ||
+            payment.collectionSource !== 'Teacher' ||
+            payment.cashHandoverStatus !== 'Handover Pending'
+          )) {
+            return res.status(400).json({ error: 'Only your own collections that are still awaiting handover can be submitted.' });
+          }
+          const payments = selectedPayments as (typeof erp.payments)[number][];
+          const amountCollected = Number(payments.reduce((sum, payment) => sum + payment.amount, 0).toFixed(2));
+          const handedOver = Number(amountHandedOver);
+          if (!Number.isFinite(handedOver) || handedOver < 0) {
+            return res.status(400).json({ error: 'Enter a valid handover amount.' });
+          }
+          const noteText = String(note || '').trim();
+          const isDiscrepancy = Math.abs(amountCollected - handedOver) > 0.009;
+          if (isDiscrepancy && !noteText) {
+            return res.status(400).json({ error: 'A discrepancy note is required when the handover amount differs.' });
+          }
+          const now = new Date().toISOString();
+          const handoverId = `handover-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          erp.cashHandovers.unshift({
+            id: handoverId,
+            teacherId: actor.id,
+            paymentIds: ids,
+            amountCollected,
+            amountHandedOver: handedOver,
+            submittedBy: actor.id,
+            submittedAt: now,
+            idempotencyKey: idempotencyKey ? String(idempotencyKey) : undefined,
+            status: isDiscrepancy ? 'Discrepancy' : 'Submitted',
+            discrepancyNote: isDiscrepancy ? noteText : undefined,
+            history: [{
+              action: isDiscrepancy ? 'Discrepancy' : 'Submitted',
+              actorId: actor.id,
+              actorName: actor.fullName,
+              note: noteText,
+              createdAt: now,
+            }],
+          });
+          payments.forEach((payment) => {
+            payment.cashHandoverId = handoverId;
+            payment.cashHandoverStatus = isDiscrepancy ? 'Discrepancy' : 'Handover Submitted';
+          });
+          addAuditLog(
+            actor,
+            'Submitted Teacher Cash Handover',
+            'Finance',
+            handoverId,
+            `Submitted $${handedOver.toFixed(2)} against $${amountCollected.toFixed(2)} collected.${isDiscrepancy ? ' Discrepancy flagged for office review.' : ''}`
+          );
+          break;
+        }
+
+        case 'CONFIRM_CASH_HANDOVER': {
+          if (actor.role !== 'Admin') {
+            return res.status(403).json({ error: 'Only Administrators can confirm teacher cash handovers.' });
+          }
+          const { handoverId, amountReceived, note } = payload;
+          const handover = erp.cashHandovers.find((item) => item.id === handoverId);
+          if (!handover) return res.status(404).json({ error: 'Cash handover record not found.' });
+          if (handover.status === 'Confirmed') {
+            return res.status(409).json({ error: 'This handover has already been confirmed.' });
+          }
+          const received = Number(amountReceived);
+          if (!Number.isFinite(received) || received < 0) {
+            return res.status(400).json({ error: 'Enter the amount actually received by the office.' });
+          }
+          const now = new Date().toISOString();
+          const isDiscrepancy =
+            Math.abs(handover.amountCollected - received) > 0.009 ||
+            Math.abs(handover.amountHandedOver - received) > 0.009;
+          const noteText = String(note || '').trim();
+          if (isDiscrepancy && !noteText) {
+            return res.status(400).json({ error: 'A discrepancy note is required when the confirmed amount differs.' });
+          }
+          handover.amountHandedOver = received;
+          handover.status = isDiscrepancy ? 'Discrepancy' : 'Confirmed';
+          handover.confirmedBy = actor.id;
+          handover.confirmedAt = now;
+          handover.discrepancyNote = isDiscrepancy ? noteText : undefined;
+          handover.history.push({
+            action: isDiscrepancy ? 'Discrepancy' : 'Confirmed',
+            actorId: actor.id,
+            actorName: actor.fullName,
+            note: noteText,
+            createdAt: now,
+          });
+          erp.payments.forEach((payment) => {
+            if (payment.cashHandoverId === handover.id) {
+              payment.cashHandoverStatus = isDiscrepancy ? 'Discrepancy' : 'Handover Confirmed';
+            }
+          });
+          addAuditLog(
+            actor,
+            isDiscrepancy ? 'Recorded Cash Handover Discrepancy' : 'Confirmed Teacher Cash Handover',
+            'Finance',
+            handover.id,
+            `Office recorded $${received.toFixed(2)} against $${handover.amountCollected.toFixed(2)} collected.${noteText ? ` Note: ${noteText}` : ''}`
           );
           break;
         }
@@ -1350,7 +1773,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Northstar Academy ERP server running on http://0.0.0.0:${PORT}`);
+    console.log(`Hussain High School portal running on http://0.0.0.0:${PORT}`);
   });
 }
 

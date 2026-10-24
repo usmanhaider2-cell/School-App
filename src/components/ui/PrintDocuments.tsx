@@ -1,6 +1,6 @@
 import React from 'react';
 import { Printer, X, CheckCircle2, AlertTriangle, Clock, ShieldCheck } from 'lucide-react';
-import { AureviaMark } from './AureviaMark.tsx';
+import { SchoolLogo } from './SchoolLogo.tsx';
 import {
   FeeChallan,
   PaymentRecord,
@@ -12,6 +12,7 @@ import {
   ClassSection,
   Assessment,
   StudentMark,
+  StudentEvaluation,
   Subject,
   calculateChallanSummary,
   calculateGrade,
@@ -80,15 +81,17 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
           {/* School Branding Header */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-start gap-3.5">
-              <AureviaMark size="lg" variant="brand" />
+              <SchoolLogo size="md" className="rounded-md bg-white p-0.5" />
               <div>
                 <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
                   {schoolSettings.name}
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{schoolSettings.address}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                  {schoolSettings.email} · {schoolSettings.phone}
-                </p>
+                {schoolSettings.address && <p className="text-xs text-slate-500 dark:text-slate-400">{schoolSettings.address}</p>}
+                {(schoolSettings.email || schoolSettings.phone) && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                    {[schoolSettings.email, schoolSettings.phone].filter(Boolean).join(' · ')}
+                  </p>
+                )}
               </div>
             </div>
             <div className="sm:text-right">
@@ -215,17 +218,20 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
           {/* Bank & Payment Instructions */}
           <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 text-xs space-y-1.5">
             <div className="font-semibold text-slate-900 dark:text-white">
-              Designated Bank & Remittance Instructions
+              Payment instructions
             </div>
-            <p className="text-slate-600 dark:text-slate-300">
-              <span className="font-medium">Bank:</span> {schoolSettings.bankName} ·{' '}
-              <span className="font-medium">Account Title:</span> {schoolSettings.bankAccountTitle} ·{' '}
-              <span className="font-medium">Account / IBAN:</span>{' '}
-              <span className="font-mono">{schoolSettings.bankAccountNo}</span>
+            {(schoolSettings.bankName || schoolSettings.bankAccountTitle || schoolSettings.bankAccountNo) ? (
+              <p className="text-slate-600 dark:text-slate-300">
+                {schoolSettings.bankName && <><span className="font-medium">Bank:</span> {schoolSettings.bankName} · </>}
+                {schoolSettings.bankAccountTitle && <><span className="font-medium">Account Title:</span> {schoolSettings.bankAccountTitle} · </>}
+                {schoolSettings.bankAccountNo && <><span className="font-medium">Account / IBAN:</span> <span className="font-mono">{schoolSettings.bankAccountNo}</span></>}
+              </p>
+            ) : null}
+            <p className="text-slate-500 dark:text-slate-400">
+              {challan.paymentInstructions || 'Please contact the school office for verified payment instructions.'}
             </p>
-            <p className="text-slate-500 dark:text-slate-400">{challan.paymentInstructions}</p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-              Note: Online payment gateway integration is not enabled for this environment. Please present this voucher at the designated bank branch or Bursar Counter and provide the deposit reference to the Finance Office.
+              Note: Confirm payment methods and remittance details with the school before making a payment.
             </p>
           </div>
         </div>
@@ -243,6 +249,11 @@ interface ReportCardModalProps {
   marks: StudentMark[];
   subjects: Subject[];
   schoolSettings: SchoolSettings;
+  academicYearName?: string;
+  academicYearStartDate?: string;
+  academicYearEndDate?: string;
+  evaluations?: StudentEvaluation[];
+  reportPeriodName?: string;
   onClose: () => void;
 }
 
@@ -255,11 +266,17 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
   marks,
   subjects,
   schoolSettings,
+  academicYearName,
+  academicYearStartDate,
+  academicYearEndDate,
+  evaluations = [],
+  reportPeriodName = 'Full academic year',
   onClose,
 }) => {
-  // Only include Approved or Locked assessments in official report cards
+  // Official report cards cover the configured current year and published assessments only.
   const officialAssessments = assessments.filter(
     (a) =>
+      a.academicYearId === schoolSettings.currentAcademicYearId &&
       a.classId === studentProfile.classId &&
       a.sectionId === studentProfile.sectionId &&
       (a.workflowStatus === 'Approved' || a.workflowStatus === 'Locked')
@@ -292,6 +309,15 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
   const totalMax = rows.reduce((s, r) => s + r.assessment.maxMarks, 0);
   const totalObtained = rows.reduce((s, r) => s + r.mark.obtainedMarks, 0);
   const overallCalc = calculateGrade(totalObtained, totalMax);
+  const visibleEvaluations = evaluations.filter((evaluation) => {
+    const evaluationDate = evaluation.createdAt.slice(0, 10);
+    return (
+      evaluation.studentId === studentUser.id &&
+      evaluation.isVisibleToStudent &&
+      (!academicYearStartDate || evaluationDate >= academicYearStartDate) &&
+      (!academicYearEndDate || evaluationDate <= academicYearEndDate)
+    );
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
@@ -327,11 +353,11 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
           {/* Institutional Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-3.5">
-              <AureviaMark size="lg" variant="brand" />
+              <SchoolLogo size="md" className="rounded-md bg-white p-0.5" />
               <div>
                 <h2 className="text-xl font-bold tracking-tight">{schoolSettings.name}</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {schoolSettings.motto} · Official Academic Transcript (2026–2027)
+                  {schoolSettings.motto} · Official Academic Transcript ({academicYearName || 'Current academic year'})
                 </p>
               </div>
             </div>
@@ -342,7 +368,7 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
           </div>
 
           {/* Student Summary Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 text-xs">
             <div>
               <div className="text-slate-500 dark:text-slate-400">Student Name</div>
               <div className="font-semibold text-slate-900 dark:text-white mt-0.5">{studentUser.fullName}</div>
@@ -360,9 +386,16 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
               </div>
             </div>
             <div>
+              <div className="text-slate-500 dark:text-slate-400">Report Period</div>
+              <div className="font-semibold text-slate-900 dark:text-white mt-0.5">{reportPeriodName}</div>
+            </div>
+            <div>
               <div className="text-slate-500 dark:text-slate-400">Cumulative Aggregate</div>
               <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
                 {totalMax > 0 ? `${overallCalc.percentage}% (Grade ${overallCalc.grade})` : 'Pending'}
+              </div>
+              <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                Obtained marks ÷ maximum marks across published assessments
               </div>
             </div>
           </div>
@@ -420,6 +453,30 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
                 </tfoot>
               </table>
             </div>
+          )}
+
+          {visibleEvaluations.length > 0 && (
+            <section className="space-y-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Teacher feedback</h3>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Feedback shared with the student for this report period.
+                </p>
+              </div>
+              {visibleEvaluations.map((evaluation) => (
+                <article key={evaluation.id} className="rounded-lg border border-slate-200 p-4 text-xs dark:border-slate-800">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <h4 className="font-semibold text-slate-900 dark:text-white">
+                      {subjects.find((subject) => subject.id === evaluation.subjectId)?.name || 'Teacher feedback'}
+                    </h4>
+                    <span className="text-slate-500 dark:text-slate-400">{evaluation.category}</span>
+                  </div>
+                  {evaluation.note && <p className="mt-2 text-slate-700 dark:text-slate-300">{evaluation.note}</p>}
+                  {evaluation.strengths && <p className="mt-2 text-emerald-700 dark:text-emerald-400"><strong>Strengths:</strong> {evaluation.strengths}</p>}
+                  {evaluation.improvementAreas && <p className="mt-2 text-amber-800 dark:text-amber-300"><strong>Areas to improve:</strong> {evaluation.improvementAreas}</p>}
+                </article>
+              ))}
+            </section>
           )}
 
           {/* Signatures */}
