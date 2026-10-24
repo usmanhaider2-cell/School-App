@@ -619,7 +619,7 @@ export const AdminExamsResults: React.FC = () => {
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Type
                   <select className={inputClass} value={examType} onChange={(event) => setExamType(event.target.value as AssessmentType)}>
-                    {(['Midterm Exam', 'Final Exam', 'Quiz', 'Assignment', 'Lab Practical'] as AssessmentType[]).map((type) => <option key={type}>{type}</option>)}
+                    {(['Midterm Exam', 'Final Exam', 'Quiz', 'Assignment', 'CP', 'Lab Practical'] as AssessmentType[]).map((type) => <option key={type}>{type}</option>)}
                   </select>
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Maximum marks
@@ -665,7 +665,7 @@ export const AdminExamsResults: React.FC = () => {
               </label>
               <select aria-label="Filter assessments by type" className={inputClass} value={assessmentType} onChange={(event) => setAssessmentType(event.target.value)}>
                 <option value="all">All types</option>
-                {(['Midterm Exam', 'Final Exam', 'Quiz', 'Assignment', 'Lab Practical'] as AssessmentType[]).map((type) => <option key={type}>{type}</option>)}
+                {(['Midterm Exam', 'Final Exam', 'Quiz', 'Assignment', 'CP', 'Lab Practical'] as AssessmentType[]).map((type) => <option key={type}>{type}</option>)}
               </select>
               <select aria-label="Filter assessments by status" className={inputClass} value={assessmentStatus} onChange={(event) => setAssessmentStatus(event.target.value)}>
                 <option value="all">All statuses</option>

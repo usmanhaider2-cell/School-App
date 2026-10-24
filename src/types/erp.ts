@@ -6,7 +6,13 @@ export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Approved Leave';
 
 export type AttendanceSessionState = 'Draft' | 'Saved' | 'Finalized';
 
-export type AssessmentType = 'Midterm Exam' | 'Final Exam' | 'Quiz' | 'Assignment' | 'Lab Practical';
+export type AssessmentType =
+  | 'Midterm Exam'
+  | 'Final Exam'
+  | 'Quiz'
+  | 'Assignment'
+  | 'CP'
+  | 'Lab Practical';
 
 export type AssessmentWorkflowStatus = 'Draft' | 'Submitted' | 'Approved' | 'Returned' | 'Locked';
 

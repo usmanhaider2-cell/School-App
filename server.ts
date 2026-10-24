@@ -16,6 +16,9 @@ import {
 const PORT = 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'northstar_erp_db.json');
+const ADDITIONAL_ADMIN_EMAIL = 'zazam26856@gmail.com';
+const ADDITIONAL_ADMIN_PASSWORD = 'hemlog';
+const ADDITIONAL_ADMIN_CREDENTIAL_KEY = `alias:${ADDITIONAL_ADMIN_EMAIL}`;
 
 interface CredentialRecord {
   userId: string;
@@ -155,6 +158,14 @@ function loadDatabase(): PersistedStorage {
 let dbStorage: PersistedStorage = loadDatabase();
 dbStorage.erp.cashHandovers ||= [];
 dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
+const seededAdmin = dbStorage.erp.users.find((user) => user.id === 'usr-admin-1');
+if (seededAdmin && !dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY]) {
+  dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY] = createCredential(
+    seededAdmin.id,
+    ADDITIONAL_ADMIN_PASSWORD
+  );
+  saveDatabase();
+}
 
 function saveDatabase() {
   try {
@@ -381,7 +392,8 @@ async function startServer() {
       (u) =>
         u.email.toLowerCase() === cleanId ||
         u.email.toLowerCase() === normalizedId ||
-        u.username.toLowerCase() === cleanId
+        u.username.toLowerCase() === cleanId ||
+        (cleanId === ADDITIONAL_ADMIN_EMAIL && u.id === 'usr-admin-1')
     );
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials. Please verify your email/username and password.' });
@@ -392,7 +404,11 @@ async function startServer() {
       });
     }
 
-    const cred = dbStorage.credentials[user.id];
+    const credentialKey =
+      cleanId === ADDITIONAL_ADMIN_EMAIL && user.id === 'usr-admin-1'
+        ? ADDITIONAL_ADMIN_CREDENTIAL_KEY
+        : user.id;
+    const cred = dbStorage.credentials[credentialKey];
     if (!cred) {
       return res.status(401).json({ error: 'Account credentials not configured.' });
     }

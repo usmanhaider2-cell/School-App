@@ -73,7 +73,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
 
   // Assessment Creation State
   const [quizTitle, setQuizTitle] = useState('');
-  const [quizType, setQuizType] = useState<'Quiz' | 'Assignment' | 'Lab Practical'>('Quiz');
+  const [quizType, setQuizType] = useState<
+    'Quiz' | 'Assignment' | 'CP' | 'Midterm Exam' | 'Final Exam' | 'Lab Practical'
+  >('Quiz');
   const [quizAssignmentId, setQuizAssignmentId] = useState(myAssignments[0]?.id || '');
   const [quizMaxMarks, setQuizMaxMarks] = useState(50);
   const [quizDueDate, setQuizDueDate] = useState('2026-10-29');
@@ -938,7 +940,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           className="lg:col-span-5 bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs h-fit"
         >
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Create Class Quiz, Assignment or Lab Practical
+            Create Quiz, Assignment, CP, Midterm or Final Marks
           </h2>
           <div>
             <label className="block font-medium mb-1">Assigned Class & Subject</label>
@@ -980,6 +982,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               >
                 <option value="Quiz">Quiz</option>
                 <option value="Assignment">Assignment</option>
+                <option value="CP">CP</option>
+                <option value="Midterm Exam">Midterm Exam</option>
+                <option value="Final Exam">Final Exam</option>
                 <option value="Lab Practical">Lab Practical</option>
               </select>
             </div>
@@ -1547,21 +1552,23 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                {state.studentProfiles.map((sp) => {
+                {state.studentProfiles
+                  .filter((sp) => mySections.some((section) => section.id === sp.sectionId))
+                  .map((sp) => {
                   const u = state.users.find((usr) => usr.id === sp.userId);
                   const cls = state.classes.find((c) => c.id === sp.classId);
                   const sec = state.sections.find((s) => s.id === sp.sectionId);
                   const challans = state.feeChallans.filter((fc) => fc.studentId === sp.userId);
                   const latestChallan = challans[0];
                   const hasOverdue = challans.some(
-                    (c) => c.status === 'Overdue' || c.status === 'Unpaid'
+                    (c) => c.status === 'Overdue' || c.status === 'Issued' || c.status === 'Partially Paid'
                   );
 
-                  return (
-                    <tr
-                      key={sp.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
+                    return (
+                      <tr
+                        key={sp.userId}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      >
                       <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
                         {u?.fullName}
                       </td>
@@ -1587,9 +1594,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           </span>
                         )}
                       </td>
-                    </tr>
-                  );
-                })}
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
           </div>
