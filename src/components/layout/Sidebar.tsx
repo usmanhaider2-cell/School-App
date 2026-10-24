@@ -90,7 +90,6 @@ export function getRoleNavigationItems(
   role: Role,
   badges?: {
     unreadNotifications?: number;
-    pendingApprovals?: number;
     openFeedback?: number;
   }
 ): SidebarNavItem[] {
@@ -104,9 +103,6 @@ export function getRoleNavigationItems(
       badges.unreadNotifications > 0
     ) {
       return { ...item, badgeCount: badges.unreadNotifications };
-    }
-    if (item.id === 'exams' && badges?.pendingApprovals && badges.pendingApprovals > 0) {
-      return { ...item, badgeCount: badges.pendingApprovals };
     }
     if (item.id === 'feedback' && badges?.openFeedback && badges.openFeedback > 0) {
       return { ...item, badgeCount: badges.openFeedback };
@@ -126,7 +122,6 @@ interface SidebarProps {
   onAcademicYearChange: (yearId: string) => void;
   navItems?: SidebarNavItem[];
   unreadNotificationsCount?: number;
-  pendingApprovalsCount?: number;
   openFeedbackCount?: number;
   activeTab: string;
   onSelectTab: (tabId: string) => void;
@@ -148,7 +143,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAcademicYearChange,
   navItems,
   unreadNotificationsCount = 0,
-  pendingApprovalsCount = 0,
   openFeedbackCount = 0,
   activeTab,
   onSelectTab,
@@ -169,14 +163,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (navItems && navItems.length > 0) return navItems;
     return getRoleNavigationItems(userRole, {
       unreadNotifications: unreadNotificationsCount,
-      pendingApprovals: pendingApprovalsCount,
       openFeedback: openFeedbackCount,
     });
   }, [
     navItems,
     userRole,
     unreadNotificationsCount,
-    pendingApprovalsCount,
     openFeedbackCount,
   ]);
 
@@ -359,7 +351,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Desktop Persistent Collapsible Sidebar (248px expanded / 72px icon rail) */}
       <aside
         aria-label="Primary Institutional Sidebar"
-        className={`hidden lg:flex flex-col bg-[var(--color-brand-navy)] text-slate-200 border-r border-slate-800/80 transition-all duration-200 shrink-0 no-print select-none ${
+        className={`hidden lg:flex h-screen sticky top-0 flex-col bg-[var(--color-brand-navy)] text-slate-200 border-r border-slate-800/80 transition-all duration-200 shrink-0 no-print select-none ${
           collapsed ? 'w-[72px]' : 'w-[248px]'
         }`}
       >
@@ -443,7 +435,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
           <aside
             aria-label="Mobile Navigation Drawer"
-            className="relative w-72 max-w-[85vw] bg-[var(--color-brand-navy)] text-white flex flex-col z-10 shadow-2xl"
+            className="relative w-72 max-w-[85vw] h-dvh bg-[var(--color-brand-navy)] text-white flex flex-col z-10 shadow-2xl"
           >
             {/* Mobile Branding Header */}
             <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">

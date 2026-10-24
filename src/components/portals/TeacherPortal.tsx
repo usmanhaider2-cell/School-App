@@ -8,9 +8,6 @@ import {
   CheckCircle2,
   Plus,
   Search,
-  Lock,
-  Send,
-  ClipboardCheck,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import {
@@ -147,21 +144,24 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   if (activeTab === 'overview') {
     const tp = state.teacherProfiles.find((p) => p.userId === currentUser?.id);
     const draftAssessmentsCount = myAssessments.filter(
-      (a) => a.workflowStatus === 'Draft' || a.workflowStatus === 'Returned'
+      (a) =>
+        a.workflowStatus === 'Draft' ||
+        a.workflowStatus === 'Returned' ||
+        a.workflowStatus === 'Submitted'
     ).length;
-    const submittedAssessmentsCount = myAssessments.filter(
-      (a) => a.workflowStatus === 'Submitted'
+    const publishedAssessmentsCount = myAssessments.filter(
+      (a) => a.workflowStatus === 'Approved' || a.workflowStatus === 'Locked'
     ).length;
 
     return (
       <div className="space-y-6">
         {/* Calm Task-Focused Faculty Header */}
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03)]">
+        <div className="ui-panel p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
             <div className="text-xs text-[#64748B] font-mono">
               Teacher Dashboard · {tp?.employeeId || 'EMP'} · {tp?.department || 'Academic Faculty'}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white mt-0.5">
+            <h1 className="ui-page-title mt-0.5">
               Good morning, {currentUser?.fullName}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
@@ -236,7 +236,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                     Draft Marks to Finalize ({draftAssessmentsCount})
                   </div>
                   <div className="text-amber-800 dark:text-amber-300/90 mt-0.5">
-                    Complete spreadsheet marks entry and submit for administrative approval.
+                    Complete marks and publish results directly to students when ready.
                   </div>
                 </div>
                 <button
@@ -250,10 +250,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               <div className="p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60 border border-[#E2E8F0] dark:border-slate-700 flex items-start justify-between gap-3">
                 <div>
                   <div className="font-semibold text-[#0F172A] dark:text-white">
-                    Assessments Under Review ({submittedAssessmentsCount})
+                    Published Results ({publishedAssessmentsCount})
                   </div>
                   <div className="text-[#64748B] mt-0.5">
-                    Submitted mark sheets currently awaiting Registrar / Principal verification.
+                    Review published marks or update them if a correction is needed.
                   </div>
                 </div>
                 <button
@@ -1057,11 +1057,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         )
       : [];
 
-    const isLocked =
-      activeAssessment?.workflowStatus === 'Approved' ||
-      activeAssessment?.workflowStatus === 'Locked';
-
-    const saveMarks = async (submitForApproval: boolean) => {
+    const saveMarks = async (publishResults: boolean) => {
       if (!activeAssessment) return;
       const marksEntries = studentsInAss.map((sp) => ({
         studentId: sp.userId,
@@ -1074,14 +1070,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         {
           assessmentId: activeAssessment.id,
           marksEntries,
-          submitForApproval,
+          publishResults,
         },
-        submitForApproval ? 'Marks Submitted for Admin Approval' : 'Draft Marks Saved'
+        publishResults ? 'Marks Published to Students' : 'Draft Marks Saved'
       );
       if (res.ok) {
         setMarksSavedBanner(
-          submitForApproval
-            ? 'Marks submitted to Administration for approval.'
+          publishResults
+            ? 'Marks published directly to students.'
             : 'Draft marks saved.'
         );
       }
@@ -1119,15 +1115,6 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
 
         {activeAssessment && (
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-            {isLocked && (
-              <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
-                <Lock className="w-3.5 h-3.5" />
-                <span>
-                  This assessment has been approved/locked by the Principal Office. Marks are read-only unless unlocked by an Administrator.
-                </span>
-              </div>
-            )}
-
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500">
@@ -1167,7 +1154,6 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           min={0}
                           max={activeAssessment.maxMarks}
                           step={state.schoolSettings.allowDecimalMarks ? '0.5' : '1'}
-                          disabled={isLocked}
                           value={row.obtainedMarks}
                           onChange={(e) =>
                             setMarksSheet({
@@ -1188,7 +1174,6 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       <td className="py-2.5 px-4">
                         <input
                           type="text"
-                          disabled={isLocked}
                           value={row.teacherRemarks}
                           onChange={(e) =>
                             setMarksSheet({
@@ -1203,7 +1188,6 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       <td className="py-2.5 px-4">
                         <input
                           type="checkbox"
-                          disabled={isLocked}
                           checked={row.remarksVisibleToStudent}
                           onChange={(e) =>
                             setMarksSheet({
@@ -1223,8 +1207,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </tbody>
             </table>
 
-            {!isLocked && (
-              <div className="p-4 bg-[#F6F8FC] dark:bg-slate-800/40 border-t border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 bg-[#F6F8FC] dark:bg-slate-800/40 border-t border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs">
                   {marksSavedBanner && (
                     <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
@@ -1246,11 +1229,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                     onClick={() => saveMarks(true)}
                     className="px-5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
                   >
-                    Submit Marks for Approval
+                    Publish Results
                   </button>
                 </div>
-              </div>
-            )}
+            </div>
           </div>
         )}
       </div>

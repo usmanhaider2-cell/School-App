@@ -33,6 +33,7 @@ interface ERPContextValue {
 const ERPContext = createContext<ERPContextValue | undefined>(undefined);
 
 const TOKEN_STORAGE_KEY = 'nsa_erp_session_token';
+const THEME_STORAGE_KEY = 'aurevia_theme';
 
 export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -41,7 +42,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isMutating, setIsMutating] = useState<boolean>(false);
   const [sessionExpired, setSessionExpired] = useState<boolean>(false);
-  const [darkMode, setDarkMode] = useState<boolean>(false);
+  const [darkMode, setDarkMode] = useState<boolean>(
+    () => localStorage.getItem(THEME_STORAGE_KEY) === 'dark'
+  );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const removeToast = useCallback((id: string) => {
@@ -65,6 +68,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       document.documentElement.classList.remove('dark');
     }
+    localStorage.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
   const toggleDarkMode = useCallback(() => {

@@ -1,6 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   User as UserIcon,
+  UserRound,
+  UsersRound,
+  MoreVertical,
+  ContactRound,
+  GraduationCap,
+  CalendarDays,
+  Award,
+  WalletCards,
+  MessageSquareText,
   MessageSquare,
   Megaphone,
   Bell,
@@ -14,6 +23,8 @@ import {
   Plus,
   Send,
   Search,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import {
@@ -47,8 +58,46 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
 
   // Student 360 Profile active tab
   const [profileSubTab, setProfileSubTab] = useState<
-    'overview' | 'personal' | 'enrollment' | 'attendance' | 'results' | 'finance' | 'feedback'
+    'overview' | 'personal' | 'guardian' | 'enrollment' | 'attendance' | 'results' | 'finance' | 'feedback'
   >('overview');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [debouncedStudentSearch, setDebouncedStudentSearch] = useState('');
+  const [studentClassFilter, setStudentClassFilter] = useState('');
+  const [studentSectionFilter, setStudentSectionFilter] = useState('');
+  const [showStudentFilters, setShowStudentFilters] = useState(false);
+  const [showStudentSearchResults, setShowStudentSearchResults] = useState(false);
+  const [showStudentActions, setShowStudentActions] = useState(false);
+  const studentSearchRef = useRef<HTMLDivElement>(null);
+  const studentActionsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedStudentSearch(studentSearch.trim().toLocaleLowerCase());
+    }, 150);
+    return () => window.clearTimeout(timeoutId);
+  }, [studentSearch]);
+
+  useEffect(() => {
+    if (!showStudentActions) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!studentActionsRef.current?.contains(event.target as Node)) {
+        setShowStudentActions(false);
+      }
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
+  }, [showStudentActions]);
+
+  useEffect(() => {
+    if (!showStudentSearchResults) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!studentSearchRef.current?.contains(event.target as Node)) {
+        setShowStudentSearchResults(false);
+      }
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
+  }, [showStudentSearchResults]);
 
   // Feedback response form state
   const [selectedFeedbackId, setSelectedFeedbackId] = useState<string>(
@@ -82,7 +131,9 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   // ---------------------------------------------------------------------------
   if (activeTab === 'student-profiles') {
     const activeStudentId = selectedStudentId || state.studentProfiles[0]?.userId || '';
-    const sp = state.studentProfiles.find((p) => p.userId === activeStudentId) || state.studentProfiles[0];
+    const sp =
+      state.studentProfiles.find((p) => p.userId === activeStudentId) ||
+      state.studentProfiles[0];
     const studentUser = state.users.find((u) => u.id === sp?.userId);
     const cls = state.classes.find((c) => c.id === sp?.classId);
     const sec = state.sections.find((s) => s.id === sp?.sectionId);
@@ -103,78 +154,298 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
     const studentMarks = state.studentMarks.filter((m) => m.studentId === sp?.userId);
     const studentHistory = state.enrollmentHistory.filter((eh) => eh.studentId === sp?.userId);
     const studentFeedback = state.feedbackSubmissions.filter((fb) => fb.submittedBy === sp?.userId);
+    const filteredStudents = state.studentProfiles.filter((profile) => {
+      const name = state.users.find((user) => user.id === profile.userId)?.fullName || '';
+      const classMatches = !studentClassFilter || profile.classId === studentClassFilter;
+      const sectionMatches = !studentSectionFilter || profile.sectionId === studentSectionFilter;
+      const queryMatches =
+        !debouncedStudentSearch ||
+        [name, profile.userId, profile.admissionNo, profile.rollNo].some((value) =>
+          value.toLocaleLowerCase().includes(debouncedStudentSearch)
+        );
+      return classMatches && sectionMatches && queryMatches;
+    });
+    const activeSearchQuery = studentSearch.trim().toLocaleLowerCase();
+    const hasStudentFilters = Boolean(studentClassFilter || studentSectionFilter);
+    const canShowStudentResults = Boolean(activeSearchQuery || hasStudentFilters);
+
+    const openStudentSection = (
+      section: typeof profileSubTab
+    ) => {
+      setProfileSubTab(section);
+      setShowStudentActions(false);
+    };
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Student Profile
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Complete academic, attendance, guardian, and fee record for this student.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <select
-              value={sp?.userId || ''}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="px-3.5 py-2 text-xs font-medium bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-            >
-              {state.studentProfiles.map((p) => {
-                const u = state.users.find((usr) => usr.id === p.userId);
-                return (
-                  <option key={p.userId} value={p.userId}>
-                    {u?.fullName} ({p.admissionNo})
-                  </option>
-                );
-              })}
-            </select>
+        <section className="ui-panel p-4 sm:p-5 space-y-4" aria-label="Student profile selector">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[var(--color-text-muted)]">Student profile</p>
+              {sp && studentUser ? (
+                <>
+                  <h2 className="ui-page-title mt-1">{studentUser.fullName}</h2>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-text-secondary)]">
+                    <span className="font-mono">{sp.admissionNo}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{cls?.name || 'Class not assigned'} · {sec?.name || 'Section not assigned'}</span>
+                    <StatusIndicator status={studentUser.status} />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 className="ui-page-title mt-1">Student profiles</h2>
+                  <p className="ui-page-description mt-1">No student records are available.</p>
+                </>
+              )}
+            </div>
             {sp && studentUser && (
-              <button
-                onClick={() => setShowReportCardForStudent(sp.userId)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Report Card
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowReportCardForStudent(sp.userId)}
+                  className="inline-flex min-h-10 items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4" />
+                  Report card
+                </button>
+                <div className="relative" ref={studentActionsRef}>
+                  <button
+                    type="button"
+                    onClick={() => setShowStudentActions((open) => !open)}
+                    aria-label="Student actions"
+                    aria-haspopup="menu"
+                    aria-expanded={showStudentActions}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--color-border-subtle)] bg-[var(--bg-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+                  {showStudentActions && (
+                    <div
+                      role="menu"
+                      aria-label={`Actions for ${studentUser.fullName}`}
+                      className="absolute right-0 top-12 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--color-border-subtle)] bg-[var(--bg-surface)] p-2 shadow-xl"
+                    >
+                      <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                        Student record
+                      </div>
+                      {[
+                        { id: 'personal', label: 'Personal details & account status', Icon: UserRound },
+                        { id: 'guardian', label: 'Guardian & emergency contacts', Icon: ContactRound },
+                        { id: 'enrollment', label: 'Enrollment & academic history', Icon: GraduationCap },
+                      ].map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => openStudentSection(id as typeof profileSubTab)}
+                          className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs text-[var(--color-text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                        >
+                          <Icon className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />
+                          {label}
+                        </button>
+                      ))}
+                      <div className="my-1.5 border-t border-[var(--color-border-subtle)]" />
+                      <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                        Student records
+                      </div>
+                      {[
+                        { id: 'attendance', label: 'Attendance', Icon: CalendarDays },
+                        { id: 'results', label: 'Examination results', Icon: Award },
+                        { id: 'finance', label: 'Fees & payments', Icon: WalletCards },
+                        { id: 'feedback', label: 'Submitted feedback', Icon: MessageSquareText },
+                      ].map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => openStudentSection(id as typeof profileSubTab)}
+                          className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs text-[var(--color-text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                        >
+                          <Icon className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />
+                          {label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowStudentActions(false);
+                          setShowReportCardForStudent(sp.userId);
+                        }}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs text-[var(--color-text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                      >
+                        <Printer className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />
+                        Print report card
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
           </div>
-        </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+            <div className="relative min-w-0 flex-1" ref={studentSearchRef}>
+              <label htmlFor="student-profile-search" className="sr-only">
+                Search students by name or ID
+              </label>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+              <input
+                id="student-profile-search"
+                type="search"
+                autoComplete="off"
+                value={studentSearch}
+                onFocus={() => setShowStudentSearchResults(true)}
+                onChange={(event) => {
+                  setStudentSearch(event.target.value);
+                  setShowStudentSearchResults(true);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setShowStudentSearchResults(false);
+                }}
+                placeholder="Search by student name, admission no. or ID"
+                className="min-h-10 w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+              />
+              {showStudentSearchResults && canShowStudentResults && (
+                <div
+                  className="absolute left-0 right-0 top-11 z-20 max-h-72 overflow-y-auto rounded-xl border border-[var(--color-border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  {activeSearchQuery !== debouncedStudentSearch ? (
+                    <p className="px-3 py-3 text-xs text-[var(--color-text-muted)]">Searching students…</p>
+                  ) : filteredStudents.length > 0 ? (
+                    filteredStudents.slice(0, 8).map((profile) => {
+                      const user = state.users.find((candidate) => candidate.id === profile.userId);
+                      const className = state.classes.find((candidate) => candidate.id === profile.classId)?.name;
+                      const sectionName = state.sections.find((candidate) => candidate.id === profile.sectionId)?.name;
+                      return (
+                        <button
+                          key={profile.userId}
+                          type="button"
+                          onClick={() => {
+                            setSelectedStudentId(profile.userId);
+                            setStudentSearch('');
+                            setShowStudentSearchResults(false);
+                          }}
+                          className={`w-full rounded-lg px-3 py-2.5 text-left hover:bg-[var(--bg-subtle)] cursor-pointer ${
+                            profile.userId === sp?.userId ? 'bg-[var(--bg-subtle)]' : ''
+                          }`}
+                        >
+                          <span className="flex items-center justify-between gap-3">
+                            <span className="truncate text-sm font-semibold text-[var(--color-text-primary)]">
+                              {user?.fullName || 'Unnamed student'}
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] text-[var(--color-text-muted)]">
+                              {profile.admissionNo}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 block text-xs text-[var(--color-text-muted)]">
+                            {className || 'Class not assigned'} · {sectionName || 'Section not assigned'}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <p className="px-3 py-3 text-xs text-[var(--color-text-secondary)]">
+                      No students match this search. Try a different name or ID, or clear the filters.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-expanded={showStudentFilters}
+              onClick={() => setShowStudentFilters((open) => !open)}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--color-border-subtle)] px-3 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Filters
+              {hasStudentFilters && <span className="h-2 w-2 rounded-full bg-[var(--color-interactive-blue)]" />}
+            </button>
+          </div>
+
+          {showStudentFilters && (
+            <div className="grid grid-cols-1 gap-3 border-t border-[var(--color-border-subtle)] pt-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="student-class-filter" className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]">
+                  Class (optional)
+                </label>
+                <select
+                  id="student-class-filter"
+                  value={studentClassFilter}
+                  onChange={(event) => {
+                    setStudentClassFilter(event.target.value);
+                    setStudentSectionFilter('');
+                    setShowStudentSearchResults(true);
+                  }}
+                  className="min-h-10 w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--color-text-primary)]"
+                >
+                  <option value="">All classes</option>
+                  {state.classes.map((schoolClass) => (
+                    <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="student-section-filter" className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]">
+                  Section (optional)
+                </label>
+                <select
+                  id="student-section-filter"
+                  value={studentSectionFilter}
+                  onChange={(event) => {
+                    const sectionId = event.target.value;
+                    const section = state.sections.find((candidate) => candidate.id === sectionId);
+                    setStudentSectionFilter(sectionId);
+                    if (sectionId && section) setStudentClassFilter(section.classId);
+                    setShowStudentSearchResults(true);
+                  }}
+                  className="min-h-10 w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--color-text-primary)]"
+                >
+                  <option value="">All sections</option>
+                  {state.sections
+                    .filter((section) => !studentClassFilter || section.classId === studentClassFilter)
+                    .map((section) => (
+                      <option key={section.id} value={section.id}>
+                        {state.classes.find((schoolClass) => schoolClass.id === section.classId)?.name} · {section.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {(hasStudentFilters || studentSearch) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentSearch('');
+                    setStudentClassFilter('');
+                    setStudentSectionFilter('');
+                    setShowStudentSearchResults(false);
+                  }}
+                  className="inline-flex min-h-9 items-center gap-1.5 justify-self-start text-xs font-medium text-[var(--color-interactive-blue)] hover:underline cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Clear search and filters
+                </button>
+              )}
+            </div>
+          )}
+        </section>
 
         {sp && studentUser && (
           <>
-            {/* Top Summary Banner */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Student & Admission</div>
-                <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
-                  {studentUser.fullName}
-                </div>
-                <div className="text-xs font-mono text-slate-500 mt-0.5">
-                  {sp.admissionNo} · Roll {sp.rollNo}
-                </div>
-              </div>
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Current Placement</div>
-                <div className="text-sm font-bold text-slate-900 dark:text-white mt-1">
-                  {cls?.name} · {sec?.name}
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  Admitted {sp.admissionDate} · <StatusIndicator status={studentUser.status} />
-                </div>
-              </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
                 <div className="text-xs text-slate-500 dark:text-slate-400">Attendance Rate</div>
                 <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
                   {attStats.percentage}%
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 font-mono">
-                  {attStats.present}P · {attStats.absent}A · {attStats.late}L · {attStats.approvedLeave}LV
+                  {attStats.totalDays} recorded days
                 </div>
               </div>
               <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Outstanding Fee Balance</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Outstanding balance</div>
                 <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
                   ${totalOutstanding.toFixed(2)}
                 </div>
@@ -182,22 +453,33 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                   {studentChallans.length} challans · {studentPayments.length} payments
                 </div>
               </div>
+              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                <div className="text-xs text-slate-500 dark:text-slate-400">Assessment records</div>
+                <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                  {studentMarks.length}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">Enrollment history: {studentHistory.length}</div>
+              </div>
             </div>
 
             {/* Segmented Profile Tabs */}
-            <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg overflow-x-auto">
+            <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg overflow-x-auto" role="tablist" aria-label="Student profile sections">
               {[
-                { id: 'overview', label: 'Overview & Guardian' },
-                { id: 'personal', label: 'Edit Profile & Status' },
-                { id: 'enrollment', label: 'Enrollment History' },
-                { id: 'attendance', label: 'Attendance Log' },
-                { id: 'results', label: 'Examination Results' },
-                { id: 'finance', label: 'Challans, Payments & Fines' },
-                { id: 'feedback', label: 'Submitted Feedback' },
+                { id: 'overview', label: 'Overview' },
+                { id: 'personal', label: 'Personal details' },
+                { id: 'guardian', label: 'Guardian & contacts' },
+                { id: 'enrollment', label: 'Enrollment' },
+                { id: 'attendance', label: 'Attendance' },
+                { id: 'results', label: 'Results' },
+                { id: 'finance', label: 'Fees & payments' },
+                { id: 'feedback', label: 'Feedback' },
               ].map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => setProfileSubTab(t.id as any)}
+                  type="button"
+                  role="tab"
+                  aria-selected={profileSubTab === t.id}
+                  onClick={() => openStudentSection(t.id as typeof profileSubTab)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     profileSubTab === t.id
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
@@ -210,10 +492,50 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             </div>
 
             {profileSubTab === 'overview' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="ui-panel p-5 sm:p-6">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Student at a glance</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  Essential enrollment details and record counts. Open a section above or use the actions menu to view full records.
+                </p>
+                <div className="mt-5 grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
+                  <div>
+                    <div className="text-slate-500">Roll number</div>
+                    <div className="mt-1 font-medium text-slate-900 dark:text-white">{sp.rollNo}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Admission date</div>
+                    <div className="mt-1 font-medium text-slate-900 dark:text-white">{sp.admissionDate}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Submitted feedback</div>
+                    <div className="mt-1 font-medium text-slate-900 dark:text-white">{studentFeedback.length} record(s)</div>
+                  </div>
+                </div>
+                <div className="mt-5 flex flex-wrap gap-2 border-t border-[var(--color-border-subtle)] pt-4">
+                  {[
+                    { id: 'attendance', label: 'View attendance', Icon: CalendarDays },
+                    { id: 'results', label: 'View results', Icon: Award },
+                    { id: 'finance', label: 'View fees & payments', Icon: WalletCards },
+                  ].map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => openStudentSection(id as typeof profileSubTab)}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--color-border-subtle)] px-3 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {profileSubTab === 'personal' && (
+              <div className="space-y-4">
                 <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Personal & Academic Particulars
+                    Personal details
                   </h3>
                   <dl className="grid grid-cols-2 gap-3 text-xs">
                     <div>
@@ -222,7 +544,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                     </div>
                     <div>
                       <dt className="text-slate-500">Institutional Email</dt>
-                      <dd className="font-mono text-slate-900 dark:text-white mt-0.5">{studentUser.email}</dd>
+                      <dd className="font-mono text-slate-900 dark:text-white mt-0.5 break-words">{studentUser.email}</dd>
                     </div>
                     <div>
                       <dt className="text-slate-500">Date of Birth & Gender</dt>
@@ -246,8 +568,41 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                     </div>
                   </dl>
                 </div>
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Account status
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(['Active', 'Inactive', 'Archived'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() =>
+                          mutate(
+                            'UPDATE_USER_STATUS',
+                            { userId: studentUser.id, status: st },
+                            `Account marked ${st}`
+                          )
+                        }
+                        className={`min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                          studentUser.status === st
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-indigo-600 dark:border-indigo-600'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Set {st}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Deactivating or archiving an account blocks portal login while preserving all historical attendance, assessment marks, and fee challan transactions.
+                  </p>
+                </div>
+              </div>
+            )}
 
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            {profileSubTab === 'guardian' && (
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Primary Guardian & Emergency Contact
                   </h3>
@@ -266,48 +621,13 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                     </div>
                     <div>
                       <dt className="text-slate-500">Guardian Email</dt>
-                      <dd className="font-mono text-slate-900 dark:text-white mt-0.5">{sp.guardianEmail}</dd>
+                      <dd className="font-mono text-slate-900 dark:text-white mt-0.5 break-words">{sp.guardianEmail}</dd>
                     </div>
                     <div className="col-span-2">
                       <dt className="text-slate-500">Occupation</dt>
                       <dd className="text-slate-900 dark:text-white mt-0.5">{sp.guardianOccupation}</dd>
                     </div>
                   </dl>
-                </div>
-              </div>
-            )}
-
-            {profileSubTab === 'personal' && (
-              <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Account Status & Administrative Controls
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    {(['Active', 'Inactive', 'Archived'] as const).map((st) => (
-                      <button
-                        key={st}
-                        onClick={() =>
-                          mutate(
-                            'UPDATE_USER_STATUS',
-                            { userId: studentUser.id, status: st },
-                            `Account marked ${st}`
-                          )
-                        }
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
-                          studentUser.status === st
-                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-indigo-600 dark:border-indigo-600'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        Set {st}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <p className="text-xs text-slate-500">
-                  Deactivating or archiving an account blocks portal login while preserving all historical attendance, assessment marks, and fee challan transactions.
-                </p>
               </div>
             )}
 

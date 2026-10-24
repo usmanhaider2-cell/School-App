@@ -12,7 +12,6 @@ import {
   Printer,
   CheckCircle2,
   ArrowUpRight,
-  Lock,
   RotateCcw,
   FileSpreadsheet,
   KeyRound,
@@ -51,13 +50,13 @@ const adminSubTabMemory: {
   userSubTab: 'students' | 'teachers' | 'create' | 'passwords';
   acadSubTab: 'classes' | 'subjects' | 'assignments' | 'transfers';
   attSubTab: 'mark' | 'daily' | 'reports' | 'corrections';
-  examSubTab: 'approval' | 'assessments' | 'results';
+  examSubTab: 'marks' | 'assessments' | 'results';
   finSubTab: 'challans' | 'payments' | 'fines' | 'structures';
 } = {
   userSubTab: 'students',
   acadSubTab: 'classes',
   attSubTab: 'mark',
-  examSubTab: 'approval',
+  examSubTab: 'marks',
   finSubTab: 'challans',
 };
 
@@ -97,10 +96,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     setAttSubTabState(v);
   };
 
-  const [examSubTab, setExamSubTabState] = useState<'approval' | 'assessments' | 'results'>(
+  const [examSubTab, setExamSubTabState] = useState<'marks' | 'assessments' | 'results'>(
     adminSubTabMemory.examSubTab
   );
-  const setExamSubTab = (v: 'approval' | 'assessments' | 'results') => {
+  const setExamSubTab = (v: 'marks' | 'assessments' | 'results') => {
     adminSubTabMemory.examSubTab = v;
     setExamSubTabState(v);
   };
@@ -542,7 +541,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
       .filter((f) => f.status === 'Unpaid')
       .reduce((s, f) => s + f.amount, 0);
 
-    const pendingApprovals = state.assessments.filter((a) => a.workflowStatus === 'Submitted').length;
+    const publishedAssessments = state.assessments.filter(
+      (a) => a.workflowStatus === 'Approved' || a.workflowStatus === 'Locked'
+    ).length;
     const openFeedbackCount = state.feedbackSubmissions.filter(
       (f) => f.status === 'Submitted' || f.status === 'Under Review'
     ).length;
@@ -559,7 +560,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
       totalNetBilled,
       outstandingFines,
       overdueChallansCount,
-      pendingApprovals,
+      publishedAssessments,
       openFeedbackCount,
     };
   }, [state]);
@@ -640,13 +641,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     return (
       <div className="space-y-6">
         {/* Executive Header */}
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03)]">
+        <div className="ui-panel p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
             <div className="text-xs font-medium text-[#64748B] dark:text-slate-400">
               Academic Session {state.academicYears.find((y) => y.isCurrent)?.name || '2026–2027'} ·{' '}
               {state.schoolSettings.name}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white mt-0.5">
+            <h1 className="ui-page-title mt-0.5">
               Good morning, {currentUser?.fullName}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 mt-0.5">
@@ -1072,7 +1073,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </p>
               </div>
               <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-400">
-                {dashboardMetrics.pendingApprovals +
+                {dashboardMetrics.publishedAssessments +
                   dashboardMetrics.overdueChallansCount +
                   dashboardMetrics.openFeedbackCount +
                   1}{' '}
@@ -1084,20 +1085,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-start justify-between gap-3">
                 <div>
                   <div className="font-semibold text-amber-950 dark:text-amber-200">
-                    Marks Waiting for Approval ({dashboardMetrics.pendingApprovals})
+                    Results Published by Teachers ({dashboardMetrics.publishedAssessments})
                   </div>
                   <div className="text-amber-800 dark:text-amber-300/90 mt-0.5">
-                    Teachers submitted exam marks ready for review.
+                    Teachers publish finalized marks directly. Results are view-only here.
                   </div>
                 </div>
                 <button
                   onClick={() => {
                     setActiveTab('exams');
-                    setExamSubTab('approval');
+                    setExamSubTab('marks');
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 font-semibold text-amber-900 dark:text-amber-300 hover:bg-amber-100/50 shrink-0 cursor-pointer"
                 >
-                  Review
+                  View Results
                 </button>
               </div>
 
@@ -2350,7 +2351,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   if (activeTab === 'academics') {
     return (
       <div className="space-y-5">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-fit overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-full sm:w-fit max-w-full overflow-x-auto">
           {[
             { id: 'classes', label: 'Classes & Sections' },
             { id: 'subjects', label: 'Curriculum Subjects' },
@@ -2851,7 +2852,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
     return (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-fit">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl w-full sm:w-fit max-w-full">
           {[
             { id: 'mark', label: 'Take Attendance' },
             { id: 'daily', label: 'Daily Attendance Log' },
@@ -3314,9 +3315,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
     return (
       <div className="space-y-5">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-fit">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-full sm:w-fit max-w-full overflow-x-auto">
           {[
-            { id: 'approval', label: 'Mark Review & Approval' },
+            { id: 'marks', label: 'Marks Overview' },
             { id: 'assessments', label: 'Configure Assessments' },
             { id: 'results', label: 'Student Results & Printable Report Cards' },
           ].map((t) => (
@@ -3334,7 +3335,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
           ))}
         </div>
 
-        {examSubTab === 'approval' && (
+        {examSubTab === 'marks' && (
           <div className="space-y-4">
             {state.assessments.map((ass) => {
               const cls = state.classes.find((c) => c.id === ass.classId);
@@ -3358,56 +3359,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     </div>
                     <div className="flex items-center gap-2">
                       <StatusIndicator status={ass.workflowStatus} />
-                      {ass.workflowStatus !== 'Approved' && (
-                        <button
-                          onClick={() =>
-                            mutate(
-                              'UPDATE_ASSESSMENT_WORKFLOW',
-                              { assessmentId: ass.id, workflowStatus: 'Approved' },
-                              'Marks Approved & Published to Students'
-                            )
-                          }
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-600 rounded-lg cursor-pointer"
-                        >
-                          Approve & Publish
-                        </button>
-                      )}
-                      {ass.workflowStatus === 'Submitted' && (
-                        <button
-                          onClick={() =>
-                            mutate(
-                              'UPDATE_ASSESSMENT_WORKFLOW',
-                              { assessmentId: ass.id, workflowStatus: 'Returned' },
-                              'Assessment Returned to Teacher'
-                            )
-                          }
-                          className="px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200 rounded-lg cursor-pointer"
-                        >
-                          Return for Revision
-                        </button>
-                      )}
-                      {ass.workflowStatus === 'Approved' && (
-                        <button
-                          onClick={() =>
-                            setConfirmAction({
-                              title: 'Lock Final Marks',
-                              description: `Once locked, teachers will no longer be able to edit marks for "${ass.title}". Do you want to continue?`,
-                              confirmLabel: 'Lock Final Marks',
-                              variant: 'danger',
-                              onConfirm: () =>
-                                mutate(
-                                  'UPDATE_ASSESSMENT_WORKFLOW',
-                                  { assessmentId: ass.id, workflowStatus: 'Locked' },
-                                  'Assessment Locked'
-                                ),
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                        >
-                          <Lock className="w-3 h-3" />
-                          Lock Final
-                        </button>
-                      )}
                     </div>
                   </div>
 
@@ -3470,7 +3421,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               );
               if (res.ok) {
                 setExamTitle('');
-                setExamSubTab('approval');
+                setExamSubTab('marks');
               }
             }}
             className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 max-w-2xl space-y-4 text-xs"
@@ -3653,7 +3604,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-fit overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg w-full sm:w-fit max-w-full overflow-x-auto">
         {[
           { id: 'challans', label: `Fee Challans (${state.feeChallans.length})` },
           { id: 'payments', label: `Record & View Payments (${state.payments.length})` },

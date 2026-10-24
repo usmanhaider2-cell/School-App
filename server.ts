@@ -11,7 +11,6 @@ import {
   calculateChallanSummary,
   calculateGrade,
   AttendanceStatus,
-  AssessmentWorkflowStatus,
 } from './src/types/erp.ts';
 
 const PORT = 3000;
@@ -873,7 +872,7 @@ async function startServer() {
           break;
         }
 
-        // 7. TEACHER OR ADMIN: CREATE ASSESSMENT & SUBMIT/APPROVE MARKS
+        // 7. TEACHER OR ADMIN: CREATE ASSESSMENT; TEACHERS MANAGE MARKS
         case 'CREATE_ASSESSMENT': {
           if (actor.role !== 'Admin' && actor.role !== 'Teacher') {
             return res.status(403).json({ error: 'Unauthorized to create assessments.' });
@@ -909,23 +908,42 @@ async function startServer() {
         }
 
         case 'SAVE_ASSESSMENT_MARKS': {
-          if (actor.role !== 'Admin' && actor.role !== 'Teacher') {
-            return res.status(403).json({ error: 'Unauthorized to enter marks.' });
+          if (actor.role !== 'Teacher') {
+            return res.status(403).json({ error: 'Only teachers can manage assessment marks.' });
           }
-          const { assessmentId, marksEntries, submitForApproval } = payload;
+          const { assessmentId, marksEntries, publishResults } = payload;
           const assessment = erp.assessments.find((a) => a.id === assessmentId);
           if (!assessment) return res.status(404).json({ error: 'Assessment not found.' });
 
-          if (
-            (assessment.workflowStatus === 'Approved' || assessment.workflowStatus === 'Locked') &&
-            actor.role !== 'Admin'
-          ) {
-            return res.status(400).json({
-              error: 'This assessment is locked/approved. Request an Administrator to unlock it before editing marks.',
-            });
+          const isAssigned =
+            erp.teacherAssignments.some(
+              (ta) =>
+                ta.teacherId === actor.id &&
+                ta.classId === assessment.classId &&
+                ta.sectionId === assessment.sectionId &&
+                ta.subjectId === assessment.subjectId
+            ) ||
+            erp.sections.some(
+              (section) =>
+                section.id === assessment.sectionId && section.classTeacherId === actor.id
+            );
+          if (!isAssigned) {
+            return res.status(403).json({ error: 'You are not assigned to manage marks for this assessment.' });
+          }
+          if (!Array.isArray(marksEntries)) {
+            return res.status(400).json({ error: 'Student marks entries are required.' });
           }
 
           for (const entry of marksEntries) {
+            const student = erp.studentProfiles.find(
+              (sp) =>
+                sp.userId === entry.studentId &&
+                sp.classId === assessment.classId &&
+                sp.sectionId === assessment.sectionId
+            );
+            if (!student) {
+              return res.status(400).json({ error: 'Marks can only be recorded for students enrolled in this assessment section.' });
+            }
             const numMarks = Number(entry.obtainedMarks);
             if (isNaN(numMarks) || numMarks < 0 || numMarks > assessment.maxMarks) {
               return res.status(400).json({
@@ -966,43 +984,18 @@ async function startServer() {
             }
           }
 
-          if (submitForApproval) {
-            assessment.workflowStatus = 'Submitted';
-          }
+          if (publishResults) {
+            assessment.workflowStatus = 'Approved';
 
-          addAuditLog(
-            actor,
-            submitForApproval ? 'Submitted Marks for Approval' : 'Saved Draft Marks',
-            'Examinations & Marks',
-            assessment.title,
-            `Updated ${marksEntries.length} student score records.`
-          );
-          break;
-        }
-
-        case 'UPDATE_ASSESSMENT_WORKFLOW': {
-          if (actor.role !== 'Admin') {
-            return res.status(403).json({ error: 'Only Administrators can approve, return, or lock assessment results.' });
-          }
-          const { assessmentId, workflowStatus } = payload;
-          const assessment = erp.assessments.find((a) => a.id === assessmentId);
-          if (!assessment) return res.status(404).json({ error: 'Assessment not found.' });
-
-          assessment.workflowStatus = workflowStatus as AssessmentWorkflowStatus;
-          if (workflowStatus === 'Approved' || workflowStatus === 'Locked') {
-            assessment.approvedBy = actor.id;
-            assessment.approvedAt = new Date().toISOString();
-
-            // Notify enrolled students that results are published
             const enrolled = erp.studentProfiles.filter(
               (sp) => sp.classId === assessment.classId && sp.sectionId === assessment.sectionId
             );
-            for (const st of enrolled) {
+            for (const student of enrolled) {
               erp.notifications.unshift({
                 id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                userId: st.userId,
+                userId: student.userId,
                 title: `Results Published: ${assessment.title}`,
-                message: `Official marks for ${assessment.title} have been approved and published to your portal.`,
+                message: `Your teacher has published marks for ${assessment.title}.`,
                 category: 'Marks',
                 isRead: false,
                 linkTab: 'results',
@@ -1013,12 +1006,18 @@ async function startServer() {
 
           addAuditLog(
             actor,
-            `Set Assessment Status to ${workflowStatus}`,
+            publishResults ? 'Published Assessment Marks' : 'Saved Draft Marks',
             'Examinations & Marks',
             assessment.title,
-            `Assessment workflow transitioned to ${workflowStatus}.`
+            `Updated ${marksEntries.length} student score records.`
           );
           break;
+        }
+
+        case 'UPDATE_ASSESSMENT_WORKFLOW': {
+          return res.status(403).json({
+            error: 'Administrators have view-only access to marks. Teachers publish results directly.',
+          });
         }
 
         // 8. TEACHER: STUDENT EVALUATIONS & REMARKS

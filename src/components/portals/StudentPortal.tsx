@@ -93,13 +93,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
 
     return (
       <div className="space-y-6">
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.03)]">
+        <div className="ui-panel p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="text-xs text-[#64748B] font-mono">
               Student Workspace · Admission {myProfile?.admissionNo} · Roll {myProfile?.rollNo} ·{' '}
               {myClass?.name} ({mySection?.name})
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white mt-0.5">
+            <h1 className="ui-page-title mt-0.5">
               Welcome back, {currentUser?.fullName}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">

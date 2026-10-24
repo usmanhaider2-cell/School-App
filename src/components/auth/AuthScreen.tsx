@@ -8,6 +8,8 @@ import {
   KeyRound,
   CheckCircle2,
   AlertCircle,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import { AureviaMark } from '../ui/AureviaMark.tsx';
@@ -20,6 +22,8 @@ export const AuthScreen: React.FC = () => {
     confirmPasswordReset,
     sessionExpired,
     clearSessionExpired,
+    darkMode,
+    toggleDarkMode,
   } = useERP();
 
   const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>('login');
@@ -166,16 +170,16 @@ export const AuthScreen: React.FC = () => {
               <div className="text-[11px] text-blue-200 mt-0.5">Admin · Teacher · Student</div>
             </div>
             <div className="p-3.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <div className="text-[11px] text-slate-300">Attendance</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-emerald-300 mt-0.5">
-                94.8%
+              <div className="text-[11px] text-slate-300">Academics</div>
+              <div className="text-lg font-bold text-emerald-300 mt-0.5">
+                Attendance
               </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">Daily class rosters</div>
+              <div className="text-[11px] text-slate-300 mt-0.5">Classes &amp; results</div>
             </div>
             <div className="p-3.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <div className="text-[11px] text-slate-300">Fee Records</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-white mt-0.5">
-                Live Sync
+              <div className="text-[11px] text-slate-300">Finance</div>
+              <div className="text-lg font-bold text-white mt-0.5">
+                Fee Records
               </div>
               <div className="text-[11px] text-slate-300 mt-0.5">Challans &amp; receipts</div>
             </div>
@@ -184,17 +188,28 @@ export const AuthScreen: React.FC = () => {
       </div>
 
       {/* Right Authentication Form Area */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-[440px] bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-7 sm:p-9 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-8 lg:p-12">
+        <div className="w-full max-w-[440px] bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 sm:p-8 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
           {/* Mobile Brand Header */}
-          <div className="flex items-center gap-3 mb-6 pb-5 border-b border-slate-100 dark:border-slate-800">
-            <AureviaMark size="md" variant="brand" />
-            <div>
-              <div className="text-sm font-bold text-slate-900 dark:text-white">{schoolName}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {state.schoolSettings.motto || 'Clarity, Character, and Academic Excellence'}
+          <div className="flex items-center justify-between gap-3 mb-6 pb-5 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-3 min-w-0">
+              <AureviaMark size="md" variant="blue" />
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white">{schoolName}</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {state.schoolSettings.motto || 'Clarity, Character, and Academic Excellence'}
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              className="shrink-0 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+              aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
           </div>
 
           {sessionExpired && (

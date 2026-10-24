@@ -1,37 +1,85 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
-
-    /* Aurevia Education Design System Tokens */
     --bg-canvas: #F6F8FC;
     --bg-surface: #FFFFFF;
+    --bg-elevated: #FFFFFF;
+    --bg-subtle: #EEF2F8;
     --color-brand-navy: #172554;
     --color-interactive-blue: #315EFB;
+    --color-interactive-blue-hover: #254EDB;
     --color-accent-violet: #7467F0;
     --color-text-primary: #0F172A;
     --color-text-secondary: #475569;
+    --color-text-muted: #64748B;
     --color-border-subtle: #E2E8F0;
+    --color-border-strong: #CBD5E1;
+    color-scheme: light;
   }
 
   .dark {
     --bg-canvas: #090D16;
     --bg-surface: #111827;
+    --bg-elevated: #172033;
+    --bg-subtle: #1E293B;
     --color-brand-navy: #1E293B;
     --color-interactive-blue: #4F75FF;
+    --color-interactive-blue-hover: #6B8AFF;
     --color-accent-violet: #8B80F9;
     --color-text-primary: #F8FAFC;
     --color-text-secondary: #94A3B8;
-    --color-border-subtle: #1E293B;
+    --color-text-muted: #94A3B8;
+    --color-border-subtle: #293548;
+    --color-border-strong: #475569;
+    color-scheme: dark;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    min-width: 320px;
+    scroll-behavior: smooth;
   }
 
   body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--color-text-primary);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button:not(:disabled) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-interactive-blue);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-interactive-blue) 22%, transparent);
   }
 
   .font-mono,
@@ -41,7 +89,40 @@
   }
 }
 
+@layer components {
+  .ui-page {
+    width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
+  }
+
+  .ui-panel {
+    background: var(--bg-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  }
+
+  .ui-page-title {
+    color: var(--color-text-primary);
+    font-size: clamp(1.25rem, 1.1rem + 0.5vw, 1.625rem);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+  }
+
+  .ui-page-description {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   ::before,
   ::after {

@@ -55,11 +55,6 @@ export const AppShell: React.FC = () => {
     [state.notifications, currentUser?.id]
   );
 
-  const pendingApprovalsCount = useMemo(() => {
-    if (currentUser?.role !== 'Admin') return 0;
-    return state.assessments.filter((a) => a.workflowStatus === 'Submitted').length;
-  }, [state.assessments, currentUser?.role]);
-
   const openFeedbackCount = useMemo(() => {
     if (currentUser?.role !== 'Admin') return 0;
     return state.feedbackSubmissions.filter(
@@ -71,10 +66,9 @@ export const AppShell: React.FC = () => {
     () =>
       getRoleNavigationItems(currentUser?.role || 'Student', {
         unreadNotifications: unreadNotifCount,
-        pendingApprovals: pendingApprovalsCount,
         openFeedback: openFeedbackCount,
       }),
-    [currentUser?.role, unreadNotifCount, pendingApprovalsCount, openFeedbackCount]
+    [currentUser?.role, unreadNotifCount, openFeedbackCount]
   );
 
   const activeNavObj = navItems.find((n) => n.id === activeTab) || navItems[0];
@@ -91,6 +85,8 @@ export const AppShell: React.FC = () => {
         setGlobalSearch('');
         setNotifPopoverOpen(false);
         setProfileMenuOpen(false);
+        setMobileMenuOpen(false);
+        setHelpModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -134,11 +130,11 @@ export const AppShell: React.FC = () => {
         const u = state.users.find((usr) => usr.id === tp.userId);
         if (
           u?.fullName.toLowerCase().includes(q) ||
-          tp.employeeCode.toLowerCase().includes(q) ||
+          tp.employeeId.toLowerCase().includes(q) ||
           tp.department.toLowerCase().includes(q)
         ) {
           results.push({
-            label: `${u?.fullName} (${tp.employeeCode})`,
+            label: `${u?.fullName} (${tp.employeeId})`,
             sub: `Faculty · ${tp.department}`,
             tab: 'users',
           });
@@ -147,9 +143,9 @@ export const AppShell: React.FC = () => {
     }
 
     state.classes.forEach((cls) => {
-      if (cls.name.toLowerCase().includes(q) || cls.code.toLowerCase().includes(q)) {
+      if (cls.name.toLowerCase().includes(q)) {
         results.push({
-          label: `${cls.name} (${cls.code})`,
+          label: cls.name,
           sub: 'Academic Class',
           tab:
             currentUser?.role === 'Admin'
@@ -192,7 +188,7 @@ export const AppShell: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-slate-950 text-[#0F172A] dark:text-slate-100 flex">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--color-text-primary)] flex">
       <Sidebar
         schoolName={state.schoolSettings.name}
         schoolCode={state.schoolSettings.code}
@@ -215,7 +211,7 @@ export const AppShell: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Navigation Bar */}
-        <header className="h-16 bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 no-print">
+        <header className="h-16 bg-[var(--bg-surface)] border-b border-[var(--color-border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30 no-print">
           {/* Left: Mobile Drawer Trigger + Breadcrumbs & Current Page Title */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -244,8 +240,8 @@ export const AppShell: React.FC = () => {
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {/* Compact Search Control that Expands when Activated */}
             <div
-              className={`relative transition-all duration-200 ${
-                searchExpanded ? 'w-64 sm:w-80 md:w-96' : 'w-44 sm:w-60'
+              className={`relative min-w-0 shrink-0 transition-all duration-200 ${
+                searchExpanded ? 'w-44 sm:w-64 md:w-80' : 'w-10 sm:w-44 md:w-60'
               }`}
             >
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -279,7 +275,7 @@ export const AppShell: React.FC = () => {
                   }
                 }}
                 placeholder="Search students, classes, or pages..."
-                className="w-full pl-8 pr-12 py-1.5 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#315EFB]"
+                className="w-full min-w-0 pl-8 pr-12 max-sm:pr-0 py-1.5 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#315EFB]"
               />
               <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 pointer-events-none">
                 ⌘K
@@ -334,7 +330,7 @@ export const AppShell: React.FC = () => {
             <button
               onClick={toggleDarkMode}
               className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
-              aria-label="Toggle Dark Mode"
+              aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
               title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -494,7 +490,7 @@ export const AppShell: React.FC = () => {
         </header>
 
         {/* Main Portal Workspace */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+        <main className="ui-page flex-1 p-3 sm:p-5 lg:p-7">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${currentUser?.role || 'guest'}-${activeTab}`}
@@ -503,6 +499,14 @@ export const AppShell: React.FC = () => {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
             >
+              {activeTab !== 'overview' && (
+                <div className="mb-5">
+                  <h1 className="ui-page-title">{activeNavObj?.label}</h1>
+                  <p className="ui-page-description mt-1">
+                    {state.schoolSettings.name} · {currentUser?.role} workspace
+                  </p>
+                </div>
+              )}
               {currentUser?.role === 'Admin' && (
                 <AdminPortal activeTab={activeTab} setActiveTab={setActiveTab} />
               )}
@@ -517,7 +521,7 @@ export const AppShell: React.FC = () => {
         </main>
 
         {/* Quiet Institutional Footer */}
-        <footer className="px-6 py-4 border-t border-[#E2E8F0] dark:border-slate-800 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2 no-print">
+        <footer className="px-4 sm:px-6 py-4 border-t border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)] flex flex-wrap items-center justify-between gap-2 no-print">
           <span>
             © 2026 {state.schoolSettings.name} · {state.schoolSettings.motto}
           </span>
@@ -533,7 +537,7 @@ export const AppShell: React.FC = () => {
           <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <AureviaMark size="sm" variant="brand" />
+                <AureviaMark size="sm" variant="blue" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     {state.schoolSettings.name} Support &amp; Shortcuts
@@ -588,7 +592,7 @@ export const AppShell: React.FC = () => {
       )}
 
       {/* Toast Notification Stack */}
-      <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none no-print">
+      <div className="fixed bottom-4 right-4 z-50 space-y-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none no-print">
         {toasts.map((t) => (
           <div
             key={t.id}
