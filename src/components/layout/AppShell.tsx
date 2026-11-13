@@ -67,8 +67,8 @@ export const AppShell: React.FC = () => {
       getRoleNavigationItems(currentUser?.role || 'Student', {
         unreadNotifications: unreadNotifCount,
         openFeedback: openFeedbackCount,
-      }),
-    [currentUser?.role, unreadNotifCount, openFeedbackCount]
+      }).filter((item) => item.id !== 'fee-collection' || state.schoolSettings.teacherFeeCollectionEnabled),
+    [currentUser?.role, unreadNotifCount, openFeedbackCount, state.schoolSettings.teacherFeeCollectionEnabled]
   );
 
   const activeNavObj = navItems.find((n) => n.id === activeTab) || navItems[0];
@@ -188,7 +188,7 @@ export const AppShell: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--color-text-primary)] flex">
+    <div className="workspace min-h-screen bg-[var(--bg-canvas)] text-[var(--color-text-primary)] flex">
       <Sidebar
         schoolName={state.schoolSettings.name}
         userRole={currentUser?.role || 'Student'}
@@ -210,7 +210,7 @@ export const AppShell: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Navigation Bar */}
-        <header className="h-16 bg-[var(--bg-surface)] border-b border-[var(--color-border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30 no-print">
+        <header className="workspace-header h-16 bg-[var(--bg-surface)] border-b border-[var(--color-border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30 no-print">
           {/* Left: Mobile Drawer Trigger + Breadcrumbs & Current Page Title */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -275,7 +275,7 @@ export const AppShell: React.FC = () => {
                   }
                 }}
                 placeholder="Search students, classes, or pages..."
-                className="w-full min-w-0 pl-8 pr-12 max-sm:pr-0 py-1.5 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#315EFB]"
+                className="w-full min-w-0 pl-8 pr-12 max-sm:pr-0 py-1.5 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#1e5b48]"
               />
               <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 pointer-events-none">
                 ⌘K
@@ -303,7 +303,7 @@ export const AppShell: React.FC = () => {
                         }}
                         className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between border-b last:border-b-0 border-slate-100 dark:border-slate-800 cursor-pointer ${
                           idx === selectedSearchIdx
-                            ? 'bg-blue-50/80 dark:bg-slate-800 text-[#315EFB] dark:text-blue-400'
+                            ? 'bg-blue-50/80 dark:bg-slate-800 text-[#1e5b48] dark:text-blue-400'
                             : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-900 dark:text-white'
                         }`}
                       >
@@ -348,7 +348,7 @@ export const AppShell: React.FC = () => {
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#315EFB] text-white font-mono text-[10px] font-bold rounded-md flex items-center justify-center">
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-[#1e5b48] text-white font-mono text-[10px] font-bold rounded-md flex items-center justify-center">
                     {unreadNotifCount}
                   </span>
                 )}
@@ -364,7 +364,7 @@ export const AppShell: React.FC = () => {
                       onClick={() => {
                         mutate('MARK_ALL_NOTIFICATIONS_READ', {});
                       }}
-                      className="text-[11px] font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                     >
                       Mark all read
                     </button>
@@ -408,7 +408,7 @@ export const AppShell: React.FC = () => {
                         setNotifPopoverOpen(false);
                         setActiveTab('notifications');
                       }}
-                      className="w-full py-1.5 text-center text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                      className="w-full py-1.5 text-center text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                     >
                       View All Notifications →
                     </button>
@@ -428,7 +428,7 @@ export const AppShell: React.FC = () => {
                 }}
                 className="flex items-center gap-2.5 text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <div className="w-7 h-7 rounded-lg bg-[#172554] dark:bg-[#315EFB] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                <div className="w-7 h-7 rounded-lg bg-[#173b31] dark:bg-[#1e5b48] text-white flex items-center justify-center text-xs font-bold shrink-0">
                   {currentUser?.fullName.charAt(0) || 'U'}
                 </div>
                 <div className="hidden sm:block text-xs">
@@ -490,7 +490,7 @@ export const AppShell: React.FC = () => {
         </header>
 
         {/* Main Portal Workspace */}
-        <main className="ui-page flex-1 p-3 sm:p-5 lg:p-7">
+        <main className="ui-page flex-1 p-3 sm:p-5 lg:p-8">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${currentUser?.role || 'guest'}-${activeTab}`}
@@ -502,9 +502,6 @@ export const AppShell: React.FC = () => {
               {activeTab !== 'overview' && (
                 <div className="mb-5">
                   <h1 className="ui-page-title">{activeNavObj?.label}</h1>
-                  <p className="ui-page-description mt-1">
-                    {state.schoolSettings.name} · {currentUser?.role} workspace
-                  </p>
                 </div>
               )}
               {currentUser?.role === 'Admin' && (
@@ -585,7 +582,7 @@ export const AppShell: React.FC = () => {
             <div className="flex justify-end pt-2">
               <button
                 onClick={() => setHelpModalOpen(false)}
-                className="px-4 py-2 bg-[#315EFB] hover:bg-[#254EDB] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                className="px-4 py-2 bg-[#1e5b48] hover:bg-[#174a3b] text-white text-xs font-semibold rounded-xl cursor-pointer"
               >
                 Close
               </button>
@@ -599,7 +596,7 @@ export const AppShell: React.FC = () => {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto bg-[#172554] text-white border border-white/15 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3 text-xs"
+            className="pointer-events-auto bg-[#173b31] text-white border border-white/15 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3 text-xs"
           >
             <div className="flex items-start gap-2.5">
               {t.type === 'error' ? (

@@ -352,7 +352,7 @@ export const AdminExamsResults: React.FC = () => {
             setSection('assessments');
             setCreateAssessment(true);
           }}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#315EFB] px-4 text-xs font-semibold text-white hover:bg-[#254EDB]"
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white hover:bg-[#174a3b]"
         >
           <ClipboardList className="h-4 w-4" />
           Create assessment
@@ -410,7 +410,7 @@ export const AdminExamsResults: React.FC = () => {
               <article key={label} className={`${panelClass} p-4`}>
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-xs font-medium text-slate-500">{label}</p>
-                  <Icon className="h-4 w-4 text-[#315EFB]" aria-hidden="true" />
+                  <Icon className="h-4 w-4 text-[#1e5b48]" aria-hidden="true" />
                 </div>
                 <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{value}</p>
                 <p className="mt-1 text-[11px] leading-4 text-slate-500 dark:text-slate-400">{hint}</p>
@@ -430,7 +430,7 @@ export const AdminExamsResults: React.FC = () => {
                       <span className="font-mono font-semibold">{item.average}%</span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div className="h-full rounded-full bg-[#315EFB]" style={{ width: `${Math.min(item.average || 0, 100)}%` }} />
+                      <div className="h-full rounded-full bg-[#1e5b48]" style={{ width: `${Math.min(item.average || 0, 100)}%` }} />
                     </div>
                   </div>
                 )) : <p className="text-xs text-slate-500">No published class results for this academic year.</p>}
@@ -492,7 +492,7 @@ export const AdminExamsResults: React.FC = () => {
               </select>
             </div>
             {(performanceClass !== 'all' || performanceSection !== 'all') && (
-              <button type="button" onClick={() => { setPerformanceClass('all'); setPerformanceSection('all'); }} className="mt-2 text-[11px] font-semibold text-[#315EFB] hover:underline dark:text-blue-400">
+              <button type="button" onClick={() => { setPerformanceClass('all'); setPerformanceSection('all'); }} className="mt-2 text-[11px] font-semibold text-[#1e5b48] hover:underline dark:text-blue-400">
                 Clear class and section filters
               </button>
             )}
@@ -649,7 +649,7 @@ export const AdminExamsResults: React.FC = () => {
                   </select>
                 </label>
                 <p className="self-center text-[11px] text-slate-500">Passing threshold: 40% of maximum marks, consistent with the existing configuration workflow.</p>
-                <button type="submit" disabled={!examTitle.trim() || examMaxMarks <= 0} className="min-h-10 rounded-lg bg-[#315EFB] px-4 text-xs font-semibold text-white hover:bg-[#254EDB] disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="submit" disabled={!examTitle.trim() || examMaxMarks <= 0} className="min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white hover:bg-[#174a3b] disabled:cursor-not-allowed disabled:opacity-50">
                   Save assessment
                 </button>
               </form>
@@ -702,7 +702,7 @@ export const AdminExamsResults: React.FC = () => {
                           <td className="px-4 py-3 text-right font-mono">{marks.length} / {classSize}</td>
                           <td className="px-4 py-3 text-right font-mono">{average === null ? '—' : `${average}%`}</td>
                           <td className="px-4 py-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{assessment.workflowStatus}</span></td>
-                          <td className="px-4 py-3"><button type="button" onClick={() => setAssessmentReviewId(assessmentReviewId === assessment.id ? null : assessment.id)} className="font-semibold text-[#315EFB] hover:underline dark:text-blue-400">{assessmentReviewId === assessment.id ? 'Hide results' : 'Review results'}</button></td>
+                          <td className="px-4 py-3"><button type="button" onClick={() => setAssessmentReviewId(assessmentReviewId === assessment.id ? null : assessment.id)} className="font-semibold text-[#1e5b48] hover:underline dark:text-blue-400">{assessmentReviewId === assessment.id ? 'Hide results' : 'Review results'}</button></td>
                         </tr>
                         {assessmentReviewId === assessment.id && (
                           <tr><td colSpan={8} className="bg-slate-50/80 px-4 py-3 dark:bg-slate-950/40">
@@ -759,7 +759,7 @@ export const AdminExamsResults: React.FC = () => {
                     <td className="px-4 py-3 font-mono">{profile.admissionNo}</td>
                     <td className="px-4 py-3">{schoolClass?.name} · {schoolSection?.name}</td>
                     <td className="px-4 py-3 text-right font-mono">{publishedCount}</td>
-                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => openReportCard(profile.userId)} className="inline-flex min-h-8 items-center gap-1.5 font-semibold text-[#315EFB] hover:underline dark:text-blue-400"><Printer className="h-3.5 w-3.5" />View / print</button></td>
+                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => openReportCard(profile.userId)} className="inline-flex min-h-8 items-center gap-1.5 font-semibold text-[#1e5b48] hover:underline dark:text-blue-400"><Printer className="h-3.5 w-3.5" />View / print</button></td>
                   </tr>;
                 })}
                 {!matchingReportStudents.length && <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500">No students match this search.</td></tr>}

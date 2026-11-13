@@ -93,7 +93,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
 
     return (
       <div className="space-y-6">
-        <div className="ui-panel p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="ui-panel workspace-banner p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="text-xs text-[#64748B] font-mono">
               Student Workspace · Admission {myProfile?.admissionNo} · Roll {myProfile?.rollNo} ·{' '}
@@ -109,7 +109,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={() => setShowReportCard(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer shadow-xs"
             >
               <Printer className="w-3.5 h-3.5" />
               Print Official Report Card
@@ -141,7 +141,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800">
             <div className="flex items-center justify-between text-xs text-[#64748B]">
               <span className="font-medium">Published Academic Average</span>
-              <Award className="w-4 h-4 text-[#315EFB]" />
+              <Award className="w-4 h-4 text-[#1e5b48]" />
             </div>
             <div className="text-2xl font-mono font-bold text-[#0F172A] dark:text-white mt-2 tabular-nums">
               {totalMax > 0 ? `${overallGrade.percentage}% (${overallGrade.grade})` : 'Pending'}
@@ -192,7 +192,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('results')}
-                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 Open Full Transcript →
               </button>
@@ -220,12 +220,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                         <div className="font-bold text-slate-900 dark:text-white">
                           {m.obtainedMarks} / {ass?.maxMarks || 100} ({calc.percentage}%)
                         </div>
-                        <div className="text-[#315EFB] font-semibold">Grade {m.grade}</div>
+                        <div className="text-[#1e5b48] font-semibold">Grade {m.grade}</div>
                       </div>
                     </div>
                     <div className="w-full h-2 bg-slate-200/70 dark:bg-slate-700 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-[#315EFB] rounded-full transition-all"
+                        className="h-full bg-[#1e5b48] rounded-full transition-all"
                         style={{ width: `${Math.min(100, calc.percentage)}%` }}
                       />
                     </div>
@@ -244,7 +244,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                 </h2>
                 <button
                   onClick={() => setActiveTab('challans')}
-                  className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                 >
                   Fee Center →
                 </button>
@@ -432,7 +432,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           <div className="flex items-center justify-between gap-3 pt-1">
             <button
               type="submit"
-              className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="px-4 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Save Contact Details
             </button>
@@ -543,7 +543,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           </div>
           <button
             onClick={() => setShowReportCard(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer shrink-0"
           >
             <Printer className="w-3.5 h-3.5" />
             Download / Print Report Card
@@ -583,7 +583,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     <td className="py-3 px-4 text-right font-mono tabular-nums">
                       {calc.percentage}%
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-[#315EFB]">
+                    <td className="py-3 px-4 font-mono font-bold text-[#1e5b48]">
                       {m.grade}
                     </td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
@@ -742,7 +742,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     <td className="py-3 px-4 text-right">
                       <button
                         onClick={() => setPrintChallan(c)}
-                        className="inline-flex items-center gap-1 font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         Print Challan
@@ -866,7 +866,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     onClick={() =>
                       mutate('MARK_ANNOUNCEMENT_READ', { announcementId: ann.id }, 'Marked as Read')
                     }
-                    className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                    className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                   >
                     Mark as Read
                   </button>
@@ -975,7 +975,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           </div>
           <button
             type="submit"
-            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+            className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
           >
             Send Feedback
           </button>
@@ -1066,7 +1066,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
         </div>
         <button
           type="submit"
-          className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+          className="px-4 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
         >
           Update Password
         </button>

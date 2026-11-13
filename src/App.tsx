@@ -11,8 +11,8 @@ import { SchoolHomepage } from './components/SchoolHomepage.tsx';
 import { SchoolLogo } from './components/ui/SchoolLogo.tsx';
 
 function RootRouter() {
-  const { currentUser, isLoading } = useERP();
-  const [showPortalLogin, setShowPortalLogin] = React.useState(false);
+  const { currentUser, isLoading, sessionExpired, clearSessionExpired } = useERP();
+  const [showPortalLogin, setShowPortalLogin] = React.useState(() => window.location.pathname === '/portal');
 
   if (isLoading) {
     return (
@@ -37,10 +37,17 @@ function RootRouter() {
   }
 
   if (!currentUser) {
-    return showPortalLogin ? (
-      <AuthScreen onBackToHome={() => setShowPortalLogin(false)} />
+    return showPortalLogin || sessionExpired ? (
+      <AuthScreen onBackToHome={() => {
+        window.history.replaceState(null, '', '/');
+        clearSessionExpired();
+        setShowPortalLogin(false);
+      }} />
     ) : (
-      <SchoolHomepage onPortalLogin={() => setShowPortalLogin(true)} />
+      <SchoolHomepage onPortalLogin={() => {
+        window.history.replaceState(null, '', '/portal');
+        setShowPortalLogin(true);
+      }} />
     );
   }
 

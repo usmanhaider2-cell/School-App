@@ -206,7 +206,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setShowReportCardForStudent(sp.userId)}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer whitespace-nowrap"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   <Printer className="w-4 h-4" />
                   Report card
@@ -992,7 +992,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
 
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Save Response &amp; Update Status
@@ -1132,7 +1132,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2.5 px-4 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="w-full py-2.5 px-4 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Publish Announcement
             </button>
@@ -1312,7 +1312,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             </div>
             <button
               onClick={exportStudentRoster}
-              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Export Students CSV
@@ -1330,7 +1330,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             </div>
             <button
               onClick={exportFinancialReport}
-              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Export Fees CSV
@@ -1348,7 +1348,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             </div>
             <button
               onClick={exportAttendanceReport}
-              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Export Attendance CSV
@@ -1573,7 +1573,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
 
         <button
           type="submit"
-          className="px-5 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white text-xs font-semibold rounded-xl cursor-pointer"
+          className="px-5 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white text-xs font-semibold rounded-xl cursor-pointer"
         >
           Save School Settings
         </button>
@@ -1692,7 +1692,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
         </button>
         <button
           type="submit"
-          className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+          className="px-4 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
         >
           Update Password
         </button>

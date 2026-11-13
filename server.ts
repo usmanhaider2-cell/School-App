@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import fs from 'fs';
@@ -13,11 +14,14 @@ import {
   AttendanceStatus,
 } from './src/types/erp.ts';
 
-const PORT = 3000;
+const DEMO_MODE = process.argv.includes('--demo');
+const PORT = DEMO_MODE ? 3002 : 3001;
+const HOST = DEMO_MODE ? '127.0.0.1' : '0.0.0.0';
+const DEMO_PASSWORD = 'Northstar@2026';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'northstar_erp_db.json');
-const ADDITIONAL_ADMIN_EMAIL = 'zazam26856@gmail.com';
-const ADDITIONAL_ADMIN_PASSWORD = 'hemlog';
+const ADDITIONAL_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+const ADDITIONAL_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const ADDITIONAL_ADMIN_CREDENTIAL_KEY = `alias:${ADDITIONAL_ADMIN_EMAIL}`;
 
 interface CredentialRecord {
@@ -155,11 +159,18 @@ function loadDatabase(): PersistedStorage {
   return initialStorage;
 }
 
-let dbStorage: PersistedStorage = loadDatabase();
+const dbStorage: PersistedStorage = DEMO_MODE
+  ? {
+    erp: structuredClone(INITIAL_ERP_STATE),
+    credentials: Object.fromEntries(
+      INITIAL_ERP_STATE.users.map((user) => [user.id, createCredential(user.id, DEMO_PASSWORD)])
+    ),
+  }
+  : loadDatabase();
 dbStorage.erp.cashHandovers ||= [];
 dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
 const seededAdmin = dbStorage.erp.users.find((user) => user.id === 'usr-admin-1');
-if (seededAdmin && !dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY]) {
+if (!DEMO_MODE && seededAdmin && ADDITIONAL_ADMIN_EMAIL && ADDITIONAL_ADMIN_PASSWORD) {
   dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY] = createCredential(
     seededAdmin.id,
     ADDITIONAL_ADMIN_PASSWORD
@@ -168,6 +179,7 @@ if (seededAdmin && !dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY]) {
 }
 
 function saveDatabase() {
+  if (DEMO_MODE) return;
   try {
     fs.writeFileSync(DB_FILE, JSON.stringify(dbStorage, null, 2), 'utf-8');
   } catch (e) {
@@ -378,22 +390,94 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
 
 async function startServer() {
   const app = express();
+  if (DEMO_MODE) {
+    app.use((req, res, next) => {
+      if (req.hostname !== '127.0.0.1' && req.hostname !== 'localhost') {
+        return res.status(403).json({ error: 'Open the demo from localhost.' });
+      }
+      next();
+    });
+  }
   app.use(express.json({ limit: '5mb' }));
 
+  app.get('/api/auth/options', (_req, res) => {
+    res.json({ demo: DEMO_MODE });
+  });
+
   // --- AUTHENTICATION ROUTES ---
+  app.post('/api/auth/signup', (req: Request, res: Response) => {
+    const { fullName, email, username, password, confirmPassword } = req.body || {};
+    if (
+      typeof fullName !== 'string' ||
+      typeof email !== 'string' ||
+      typeof username !== 'string' ||
+      typeof password !== 'string' ||
+      typeof confirmPassword !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Full name, email, username, and password are required.' });
+    }
+
+    const trimmedName = fullName.trim();
+    const emailLower = email.trim().toLowerCase();
+    const usernameLower = username.trim().toLowerCase();
+    if (!trimmedName || !emailLower || !usernameLower || !password) {
+      return res.status(400).json({ error: 'Full name, email, username, and password are required.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(usernameLower)) {
+      return res.status(400).json({ error: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.' });
+    }
+    if (!passwordMeetsRequirements(password)) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
+    }
+    if (password !== confirmPassword) {
+      return res.status(400).json({ error: 'Passwords do not match.' });
+    }
+    if (dbStorage.erp.users.some((user) => user.email.toLowerCase() === emailLower)) {
+      return res.status(400).json({ error: 'That email is already registered.' });
+    }
+    if (dbStorage.erp.users.some((user) => user.username.toLowerCase() === usernameLower)) {
+      return res.status(400).json({ error: 'That username is already in use.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const userId = `usr-std-${crypto.randomBytes(8).toString('hex')}`;
+    const user: User = {
+      id: userId,
+      fullName: trimmedName,
+      email: email.trim(),
+      username: username.trim(),
+      role: 'Student',
+      status: 'Active',
+      phone: '',
+      lastLoginAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    dbStorage.erp.users.push(user);
+    dbStorage.credentials[userId] = createCredential(userId, password);
+    saveDatabase();
+
+    return res.status(201).json({
+      message: 'Account created successfully. You can now sign in.',
+      identifier: user.username,
+    });
+  });
+
   app.post('/api/auth/login', (req: Request, res: Response) => {
     const { identifier, password, rememberMe } = req.body || {};
-    if (!identifier || !password) {
+    if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email/Username and password are required.' });
     }
     const cleanId = String(identifier).trim().toLowerCase();
     const normalizedId = cleanId.replace(/@(student\.)?aurevia\.edu$/, '@$1northstar.edu');
-    const user = dbStorage.erp.users.find(
-      (u) =>
-        u.email.toLowerCase() === cleanId ||
-        u.email.toLowerCase() === normalizedId ||
-        u.username.toLowerCase() === cleanId ||
-        (cleanId === ADDITIONAL_ADMIN_EMAIL && u.id === 'usr-admin-1')
+    const user = dbStorage.erp.users.find((u) =>
+      u.email.toLowerCase() === cleanId ||
+      u.email.toLowerCase() === normalizedId ||
+      u.username.toLowerCase() === cleanId ||
+      (!DEMO_MODE && cleanId === ADDITIONAL_ADMIN_EMAIL && u.id === 'usr-admin-1')
     );
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials. Please verify your email/username and password.' });
@@ -405,19 +489,15 @@ async function startServer() {
     }
 
     const credentialKey =
-      cleanId === ADDITIONAL_ADMIN_EMAIL && user.id === 'usr-admin-1'
+      !DEMO_MODE && cleanId === ADDITIONAL_ADMIN_EMAIL && user.id === 'usr-admin-1'
         ? ADDITIONAL_ADMIN_CREDENTIAL_KEY
         : user.id;
     const cred = dbStorage.credentials[credentialKey];
     if (!cred) {
       return res.status(401).json({ error: 'Account credentials not configured.' });
     }
-    const pwdStr = String(password);
-    const computedHash = hashPassword(pwdStr, cred.salt);
-    const altAllowed =
-      pwdStr === 'Aurevia@2026' &&
-      hashPassword('Northstar@2026', cred.salt) === cred.passwordHash;
-    if (computedHash !== cred.passwordHash && !altAllowed) {
+    const computedHash = hashPassword(password, cred.salt);
+    if (computedHash !== cred.passwordHash) {
       return res.status(401).json({ error: 'Invalid credentials. Please verify your email/username and password.' });
     }
 
@@ -1776,7 +1856,11 @@ async function startServer() {
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: DEMO_MODE ? false : undefined,
+        fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/database/**'] },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -1788,8 +1872,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Hussain High School portal running on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Hussain High School portal running on http://${HOST}:${PORT}`);
   });
 }
 

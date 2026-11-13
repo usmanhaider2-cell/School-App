@@ -308,7 +308,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               className={`px-4 py-2 text-xs font-semibold text-white rounded-xl cursor-pointer ${
                 confirmAction.variant === 'danger'
                   ? 'bg-red-600 hover:bg-red-700'
-                  : 'bg-[#315EFB] hover:bg-[#254EDB]'
+                  : 'bg-[#1e5b48] hover:bg-[#174a3b]'
               }`}
             >
               {confirmAction.confirmLabel}
@@ -480,7 +480,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
             >
               Save Changes
             </button>
@@ -624,14 +624,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     return (
       <div className="space-y-6">
         {/* Executive Header */}
-        <div className="ui-panel p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="ui-panel workspace-banner p-5 sm:p-7 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
             <div className="text-xs font-medium text-[#64748B] dark:text-slate-400">
               Academic Session {state.academicYears.find((y) => y.isCurrent)?.name || '2026–2027'} ·{' '}
               {state.schoolSettings.name}
             </div>
             <h1 className="ui-page-title mt-0.5">
-              Good morning, {currentUser?.fullName}
+              Welcome, {currentUser?.fullName}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 mt-0.5">
               Here is your school&apos;s performance overview for today.
@@ -646,7 +646,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 setActiveTab('users');
                 setUserSubTab('create');
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Student
@@ -668,7 +668,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-[#F6F8FC] hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 border border-[#E2E8F0] dark:border-slate-700 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
             >
-              <CalendarCheck className="w-3.5 h-3.5 text-[#315EFB]" />
+              <CalendarCheck className="w-3.5 h-3.5 text-[#1e5b48]" />
               Take Attendance
             </button>
             <button
@@ -685,7 +685,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
         {/* 6 High-Impact KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           {/* Featured KPI Card with Signature Horizon Accent */}
-          <div className="bg-[#172554] text-white p-4 rounded-2xl border border-[#1e316d] relative overflow-hidden flex flex-col justify-between">
+          <div className="bg-[#173b31] text-white p-4 rounded-2xl border border-[#1e316d] relative overflow-hidden flex flex-col justify-between">
             <svg
               className="absolute right-0 bottom-0 w-28 h-20 opacity-15 pointer-events-none"
               viewBox="0 0 120 80"
@@ -709,7 +709,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
           <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col justify-between">
             <div className="flex items-center justify-between text-xs text-[#64748B]">
               <span className="font-medium">Total Teachers</span>
-              <Users className="w-4 h-4 text-[#315EFB]" />
+              <Users className="w-4 h-4 text-[#1e5b48]" />
             </div>
             <div className="text-2xl font-mono font-bold text-[#0F172A] dark:text-white mt-2.5 tabular-nums">
               {dashboardMetrics.totalTeachers}
@@ -816,8 +816,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               >
                 <defs>
                   <linearGradient id="aureviaAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#315EFB" stopOpacity="0.22" />
-                    <stop offset="100%" stopColor="#315EFB" stopOpacity="0.0" />
+                    <stop offset="0%" stopColor="#1e5b48" stopOpacity="0.22" />
+                    <stop offset="100%" stopColor="#1e5b48" stopOpacity="0.0" />
                   </linearGradient>
                 </defs>
 
@@ -868,7 +868,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       <path
                         d={lineD}
                         fill="none"
-                        stroke="#315EFB"
+                        stroke="#1e5b48"
                         strokeWidth="2.5"
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -891,7 +891,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                             cx={c.x}
                             cy={c.y}
                             r={hoveredTrendIdx === i ? 6 : 4}
-                            className="fill-white dark:fill-slate-900 stroke-[#315EFB]"
+                            className="fill-white dark:fill-slate-900 stroke-[#1e5b48]"
                             strokeWidth="2.5"
                           />
                           <text
@@ -918,7 +918,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </svg>
 
               {hoveredTrendIdx !== null && chartPoints[hoveredTrendIdx] && (
-                <div className="mt-2 px-3.5 py-2 rounded-xl bg-[#172554] text-white text-xs flex items-center justify-between">
+                <div className="mt-2 px-3.5 py-2 rounded-xl bg-[#173b31] text-white text-xs flex items-center justify-between">
                   <span className="font-medium">
                     Session: {chartPoints[hoveredTrendIdx].fullDate}
                   </span>
@@ -935,14 +935,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
               <div className="flex items-center gap-4">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-[#315EFB]" />
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#1e5b48]" />
                   <span>Daily Attendance Rate (%)</span>
                 </span>
                 <span>Target Threshold: 90.0%</span>
               </div>
               <button
                 onClick={() => setActiveTab('attendance')}
-                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 Open Attendance Ledger →
               </button>
@@ -962,7 +962,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     October 2026 Tuition &amp; Institutional Billing
                   </p>
                 </div>
-                <span className="font-mono text-xs font-bold text-[#315EFB]">
+                <span className="font-mono text-xs font-bold text-[#1e5b48]">
                   {collectionPct}% Collected
                 </span>
               </div>
@@ -1010,7 +1010,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </h2>
                 <button
                   onClick={() => setActiveTab('academics')}
-                  className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                 >
                   Manage Classes
                 </button>
@@ -1030,7 +1030,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       </div>
                       <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#172554] dark:bg-[#315EFB] rounded-full transition-all"
+                          className="h-full bg-[#173b31] dark:bg-[#1e5b48] rounded-full transition-all"
                           style={{ width: `${utilPct}%` }}
                         />
                       </div>
@@ -1118,7 +1118,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     setActiveTab('attendance');
                     setAttSubTab('reports');
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#315EFB] hover:bg-slate-50 shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#1e5b48] hover:bg-slate-50 shrink-0 cursor-pointer"
                 >
                   Check
                 </button>
@@ -1135,7 +1135,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </div>
                 <button
                   onClick={() => setActiveTab('feedback')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#315EFB] hover:bg-slate-50 shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#1e5b48] hover:bg-slate-50 shrink-0 cursor-pointer"
                 >
                   Reply
                 </button>
@@ -1156,7 +1156,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </div>
               <button
                 onClick={() => setActiveTab('exams')}
-                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 View All →
               </button>
@@ -1180,7 +1180,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="font-mono text-[11px] font-semibold text-[#315EFB]">
+                      <div className="font-mono text-[11px] font-semibold text-[#1e5b48]">
                         {ass.scheduledDate}
                       </div>
                       <div className="text-[10px] text-slate-400">{ass.type}</div>
@@ -1199,11 +1199,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       {ann.title}
                     </div>
                     <div className="text-[11px] text-[#64748B] mt-0.5">
-                      Audience: {ann.audience}
+                      {ann.audienceType}
                     </div>
                   </div>
                   <span className="font-mono text-[11px] text-slate-500 shrink-0">
-                    {ann.publishedAt}
+                    {ann.publishDate}
                   </span>
                 </div>
               ))}
@@ -1223,7 +1223,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </div>
               <button
                 onClick={() => setActiveTab('audit')}
-                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 All Activity →
               </button>
@@ -1236,7 +1236,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   className="py-2.5 flex items-start justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 px-2 rounded-lg transition-colors"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 flex items-center justify-center font-mono text-[11px] font-bold text-[#172554] dark:text-blue-300 shrink-0 mt-0.5">
+                    <div className="w-7 h-7 rounded-lg bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 flex items-center justify-center font-mono text-[11px] font-bold text-[#173b31] dark:text-blue-300 shrink-0 mt-0.5">
                       {log.actorName.charAt(0)}
                     </div>
                     <div className="min-w-0">
@@ -1473,7 +1473,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     setCurrentPage(1);
                   }}
                   placeholder="Search by name, ID, or email..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1e5b48]"
                 />
               </div>
 
@@ -1513,7 +1513,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     setCreateRole(userSubTab === 'students' ? 'Student' : 'Teacher');
                     setUserSubTab('create');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add {userSubTab === 'students' ? 'Student' : 'Teacher'}
@@ -1523,9 +1523,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
             {/* Selected-Record Bulk Action Toolbar */}
             {selectedUserIds.length > 0 && (
-              <div className="px-4 py-2.5 bg-[#172554] text-white flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="px-4 py-2.5 bg-[#173b31] text-white flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#315EFB]">
+                  <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#1e5b48]">
                     {selectedUserIds.length}
                   </span>
                   <span className="font-medium">record(s) selected</span>
@@ -1579,7 +1579,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                               setSelectedUserIds([]);
                             }
                           }}
-                          className="rounded border-slate-300 text-[#315EFB]"
+                          className="rounded border-slate-300 text-[#1e5b48]"
                         />
                       </th>
                       <th className="py-3 px-4 font-semibold">
@@ -1632,7 +1632,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectUser(sp.userId)}
-                              className="rounded border-slate-300 text-[#315EFB]"
+                              className="rounded border-slate-300 text-[#1e5b48]"
                             />
                           </td>
                           <td className="py-3 px-4 font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
@@ -1644,7 +1644,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                               onClick={() => setDrawerUserId(sp.userId)}
                               className="text-left group cursor-pointer"
                             >
-                              <div className="font-semibold text-slate-900 dark:text-white group-hover:text-[#315EFB]">
+                              <div className="font-semibold text-slate-900 dark:text-white group-hover:text-[#1e5b48]">
                                 {u.fullName}
                               </div>
                               <div className="font-mono text-[11px] text-slate-400">{u.email}</div>
@@ -1695,7 +1695,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                     setSelectedStudentId(sp.userId);
                                     setActiveTab('student-profiles');
                                   }}
-                                  className="w-full px-3.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 font-medium text-[#315EFB] cursor-pointer"
+                                  className="w-full px-3.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 font-medium text-[#1e5b48] cursor-pointer"
                                 >
                                   Open Full Profile
                                 </button>
@@ -1789,7 +1789,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                               onClick={() => setDrawerUserId(tp.userId)}
                               className="text-left group cursor-pointer"
                             >
-                              <div className="font-semibold text-slate-900 dark:text-white group-hover:text-[#315EFB]">
+                              <div className="font-semibold text-slate-900 dark:text-white group-hover:text-[#1e5b48]">
                                 {u.fullName}
                               </div>
                               <div className="font-mono text-[11px] text-slate-400">{u.email}</div>
@@ -1934,7 +1934,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               <div className="space-y-5">
                 <div className="flex items-start justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#172554] text-white flex items-center justify-center font-bold text-sm">
+                    <div className="w-10 h-10 rounded-xl bg-[#173b31] text-white flex items-center justify-center font-bold text-sm">
                       {drawerUser.fullName.charAt(0)}
                     </div>
                     <div>
@@ -2052,7 +2052,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       setSelectedStudentId(uid);
                       setActiveTab('student-profiles');
                     }}
-                    className="flex-1 py-2.5 px-4 bg-[#315EFB] hover:bg-[#254EDB] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                    className="flex-1 py-2.5 px-4 bg-[#1e5b48] hover:bg-[#174a3b] text-white text-xs font-semibold rounded-xl cursor-pointer"
                   >
                     Open Full Profile
                   </button>
@@ -2276,7 +2276,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
             <button
               type="submit"
-              className="px-5 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="px-5 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Create {createRole} Account
             </button>
@@ -2328,7 +2328,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 )
               }
               disabled={resetTempPassword.length < 8}
-              className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] disabled:cursor-not-allowed disabled:opacity-50 text-white font-semibold rounded-xl cursor-pointer"
+              className="px-4 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] disabled:cursor-not-allowed disabled:opacity-50 text-white font-semibold rounded-xl cursor-pointer"
             >
               Reset Password
             </button>
@@ -2461,7 +2461,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-2 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+                  className="w-full py-2 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
                 >
                   Add Class
                 </button>
@@ -2510,7 +2510,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-2 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+                  className="w-full py-2 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
                 >
                   Add Section
                 </button>
@@ -2603,7 +2603,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </div>
               <button
                 type="submit"
-                className="w-full py-2 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+                className="w-full py-2 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
               >
                 Add Subject
               </button>
@@ -2731,7 +2731,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </div>
               <button
                 type="submit"
-                className="w-full py-2 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+                className="w-full py-2 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
               >
                 Save Assignment
               </button>
@@ -2825,7 +2825,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   'Student Transferred'
                 )
               }
-              className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="px-4 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Transfer Student
             </button>
@@ -2966,7 +2966,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       );
                       if (res.ok) setAdminAttSavedBanner(true);
                     }}
-                    className="px-4 py-2 rounded-xl bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold cursor-pointer"
                   >
                     Save Attendance
                   </button>
@@ -3030,7 +3030,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                           ? 'bg-red-600 text-white'
                                           : st === 'Late'
                                             ? 'bg-amber-500 text-white'
-                                            : 'bg-[#315EFB] text-white'
+                                            : 'bg-[#1e5b48] text-white'
                                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                                   }`}
                                 >
@@ -3255,7 +3255,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     'Attendance Record Updated'
                   );
                 }}
-                className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+                className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
               >
                 Update Attendance
               </button>
@@ -3378,7 +3378,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                         <td className="py-2.5 px-3 text-right">
                           <button
                             onClick={() => setPrintChallan(c)}
-                            className="font-medium text-[#315EFB] dark:text-blue-400 hover:underline cursor-pointer"
+                            className="font-medium text-[#1e5b48] dark:text-blue-400 hover:underline cursor-pointer"
                           >
                             View Challan
                           </button>
@@ -3422,7 +3422,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   onClick={() => setChallanTargetMode(m)}
                   className={`flex-1 py-1.5 rounded-lg font-medium border cursor-pointer ${
                     challanTargetMode === m
-                      ? 'bg-[#315EFB] text-white border-[#315EFB]'
+                      ? 'bg-[#1e5b48] text-white border-[#1e5b48]'
                       : 'border-slate-200 dark:border-slate-700 text-slate-600'
                   }`}
                 >
@@ -3530,7 +3530,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Generate Challan
             </button>
@@ -3666,7 +3666,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Record Payment
             </button>
@@ -3798,7 +3798,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+              className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
             >
               Add Fine
             </button>
@@ -3818,7 +3818,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">{fs.name}</h3>
-                  <span className="font-mono font-bold text-[#315EFB] dark:text-blue-400">
+                  <span className="font-mono font-bold text-[#1e5b48] dark:text-blue-400">
                     ${total.toFixed(2)} / {fs.frequency}
                   </span>
                 </div>

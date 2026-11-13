@@ -1,21 +1,16 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Hussain High School Portal
 
-# Run and deploy your AI Studio app
+Install dependencies with `npm install`.
 
-This contains everything you need to run your app locally.
+## Local demo
 
-View your app in AI Studio: https://ai.studio/apps/37e6e92c-0721-4b2c-a945-6e56c6bbf525
+Run `npm run dev` and open [the portal](http://127.0.0.1:3002/portal).
+Use an existing sample account such as `admin@northstar.edu` with the password
+`Northstar@2026`, or create a student account using the sign-up link.
+The demo listens on localhost, uses sample data, and resets changes when restarted.
 
-## Run Locally
+## School database
 
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
-Updated by Usman
+Run `npm run dev:school` to work with the configured school database on port 3001.
+This mode uses the existing account sign-in. Run `npm run build` before starting
+the production server with `NODE_ENV=production` and `npm start`.

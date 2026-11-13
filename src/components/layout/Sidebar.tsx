@@ -51,7 +51,7 @@ export const ADMIN_NAV: SidebarNavItem[] = [
   { id: 'exams', label: 'Exams & Results', group: 'ACADEMICS', icon: Award },
   { id: 'finance', label: 'Fees & Payments', group: 'FINANCE', icon: DollarSign },
   { id: 'reports', label: 'Reports & Exports', group: 'FINANCE', icon: FileSpreadsheet },
-  { id: 'users', label: 'User & Account Management', group: 'ADMINISTRATION', icon: Users },
+  { id: 'users', label: 'User Accounts', group: 'ADMINISTRATION', icon: Users },
   { id: 'feedback', label: 'Feedback', group: 'ADMINISTRATION', icon: MessageSquare },
   { id: 'audit', label: 'Activity History', group: 'ADMINISTRATION', icon: ShieldAlert },
   { id: 'school-settings', label: 'School Settings', group: 'ADMINISTRATION', icon: Settings },
@@ -232,7 +232,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           isIconRail ? 'justify-center px-2' : 'justify-between px-3'
                         } gap-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
                           active
-                            ? 'bg-[var(--color-interactive-blue)] text-white font-semibold shadow-xs'
+                            ? 'bg-[#d9eadf] text-[#173b31] font-semibold shadow-xs'
                             : 'text-slate-300 hover:bg-white/[0.08] hover:text-white font-medium'
                         }`}
                         aria-current={active ? 'page' : undefined}
@@ -247,7 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <span
                             className={`font-mono text-[11px] tabular-nums ${
                               active
-                                ? 'text-white font-bold'
+                                ? 'text-[#173b31] font-bold'
                                 : 'text-blue-300 font-semibold'
                             }`}
                           >
@@ -350,8 +350,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Desktop Persistent Collapsible Sidebar (248px expanded / 72px icon rail) */}
       <aside
         aria-label="Primary Institutional Sidebar"
-        className={`hidden lg:flex h-screen sticky top-0 flex-col bg-[var(--color-brand-navy)] text-slate-200 border-r border-slate-800/80 transition-all duration-200 shrink-0 no-print select-none ${
-          collapsed ? 'w-[72px]' : 'w-[248px]'
+        className={`workspace-sidebar hidden lg:flex h-dvh sticky top-0 flex-col bg-[var(--color-brand-navy)] text-slate-200 border-r border-slate-800/80 transition-all duration-200 shrink-0 no-print select-none ${
+          collapsed ? 'w-[72px]' : 'w-[256px]'
         }`}
       >
         {/* Branding Section */}
@@ -434,7 +434,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
           <aside
             aria-label="Mobile Navigation Drawer"
-            className="relative w-72 max-w-[85vw] h-dvh bg-[var(--color-brand-navy)] text-white flex flex-col z-10 shadow-2xl"
+            className="workspace-sidebar relative w-72 max-w-[85vw] h-dvh bg-[var(--color-brand-navy)] text-white flex flex-col z-10 shadow-2xl"
           >
             {/* Mobile Branding Header */}
             <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">

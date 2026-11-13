@@ -236,7 +236,7 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
           <button
             type="button"
             onClick={() => startCreate(role)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#315EFB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#254EDB] focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
           >
             <Plus className="h-4 w-4" /> Add {role === 'Admin' ? 'Administrator' : role}
           </button>
@@ -448,7 +448,7 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
                     <input required minLength={8} autoComplete="new-password" type={showResetPassword ? 'text' : 'password'} value={confirmResetPassword} onChange={(event) => setConfirmResetPassword(event.target.value)} className={`${inputClass} mt-1`} />
                   </label>
                   <p className="text-xs text-slate-500">{PASSWORD_REQUIREMENTS}</p>
-                  <button type="submit" className="w-full rounded-lg bg-[#315EFB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#254EDB]">Set temporary password</button>
+                  <button type="submit" className="w-full rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b]">Set temporary password</button>
                 </form>
               )}
             </div>
@@ -509,7 +509,7 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
             {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{formError}</p>}
             <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
               <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700">Cancel</button>
-              <button type="submit" disabled={!canManageUsers || (role === 'Admin' && !canManageAdministrators)} className="rounded-lg bg-[#315EFB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#254EDB] disabled:opacity-50">Create account</button>
+              <button type="submit" disabled={!canManageUsers || (role === 'Admin' && !canManageAdministrators)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">Create account</button>
             </div>
           </form>
         </div>

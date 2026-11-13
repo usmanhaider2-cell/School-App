@@ -176,13 +176,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     return (
       <div className="space-y-6">
         {/* Calm Task-Focused Faculty Header */}
-        <div className="ui-panel p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="ui-panel workspace-banner p-5 sm:p-7 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
             <div className="text-xs text-[#64748B] font-mono">
               Teacher Dashboard · {tp?.employeeId || 'EMP'} · {tp?.department || 'Academic Faculty'}
             </div>
             <h1 className="ui-page-title mt-0.5">
-              Good morning, {currentUser?.fullName}
+              Welcome, {currentUser?.fullName}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
               Manage your {myAssignments.length} assigned classes, daily attendance, and student marks.
@@ -191,7 +191,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setActiveTab('attendance')}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl transition-colors cursor-pointer"
             >
               Take Attendance
             </button>
@@ -229,7 +229,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                   Priority classroom and grading actions for today
                 </p>
               </div>
-              <span className="font-mono text-xs font-semibold text-[#315EFB]">4 items</span>
+              <span className="font-mono text-xs font-semibold text-[#1e5b48]">4 items</span>
             </div>
 
             <div className="space-y-2.5 text-xs">
@@ -244,7 +244,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                 </div>
                 <button
                   onClick={() => setActiveTab('attendance')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#315EFB] shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#1e5b48] shrink-0 cursor-pointer"
                 >
                   Open
                 </button>
@@ -295,7 +295,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                 </div>
                 <button
                   onClick={() => setActiveTab('evaluations')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#315EFB] shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-[#1e5b48] shrink-0 cursor-pointer"
                 >
                   Review
                 </button>
@@ -316,7 +316,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('my-classes')}
-                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 All Class Rosters →
               </button>
@@ -337,7 +337,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-[#315EFB]">
+                        <span className="font-mono text-[11px] font-semibold text-[#1e5b48]">
                           {sub?.code}
                         </span>
                         <span className="font-mono text-[11px] text-slate-500">
@@ -362,7 +362,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           setClassDetailTab('overview');
                           setActiveTab('my-classes');
                         }}
-                        className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                        className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                       >
                         Open Class Detail
                       </button>
@@ -417,7 +417,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         {/* Class Detail Header & Section Switcher */}
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-mono text-[#315EFB]">
+            <div className="text-xs font-mono text-[#1e5b48]">
               CLASS DETAIL WORKSPACE · {activeSec?.room}
             </div>
             <h1 className="text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
@@ -447,7 +447,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             </select>
             <button
               onClick={() => setActiveTab('attendance')}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
             >
               Take Attendance
             </button>
@@ -513,7 +513,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('assessments')}
-                className="text-xs font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 + Create New Assessment
               </button>
@@ -597,7 +597,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('attendance')}
-                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 Open Full Attendance Register →
               </button>
@@ -629,7 +629,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('assessments')}
-                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 + Create Assessment
               </button>
@@ -658,7 +658,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('marks')}
-                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 Open Marks Spreadsheet →
               </button>
@@ -677,7 +677,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </div>
               <button
                 onClick={() => setActiveTab('announcements')}
-                className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
               >
                 + Post Class Notice
               </button>
@@ -837,7 +837,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                             }}
                             className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                               current.status === st
-                                ? 'bg-[#315EFB] text-white font-semibold'
+                                ? 'bg-[#1e5b48] text-white font-semibold'
                                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                             }`}
                           >
@@ -891,7 +891,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               <button
                 type="button"
                 onClick={() => handleSaveAttendance('Finalized')}
-                className="px-5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+                className="px-5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
               >
                 Save Attendance
               </button>
@@ -1022,7 +1022,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           </div>
           <button
             type="submit"
-            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+            className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
           >
             Create Assessment &amp; Open Marks Sheet
           </button>
@@ -1055,7 +1055,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       setSelectedAssessmentId(ass.id);
                       setActiveTab('marks');
                     }}
-                    className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                    className="font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                   >
                     Enter / Review Marks →
                   </button>
@@ -1250,7 +1250,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                   <button
                     type="button"
                     onClick={() => saveMarks(true)}
-                    className="px-5 py-2 text-xs font-semibold text-white bg-[#315EFB] hover:bg-[#254EDB] rounded-xl cursor-pointer"
+                    className="px-5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
                   >
                     Publish Results
                   </button>
@@ -1370,7 +1370,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           </label>
           <button
             type="submit"
-            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+            className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
           >
             Save Student Note
           </button>
@@ -1486,7 +1486,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           </div>
           <button
             type="submit"
-            className="w-full py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+            className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
           >
             Post Class Announcement
           </button>
@@ -1757,7 +1757,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       <div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-950 dark:bg-blue-950/30 dark:text-blue-100 sm:col-span-2">
                         <b>Review:</b> ${Number(feeCollectionAmount || 0).toFixed(2)} cash received from {state.users.find((user) => user.id === feeCollectionStudentId)?.fullName}. This is attributed to your teacher account and appears once on the student’s balance.
                       </div>
-                      <button type="submit" disabled={!feeCollectionAmount || Number(feeCollectionAmount) <= 0 || Number(feeCollectionAmount) > calculateChallanSummary(openChallans.find((item) => item.id === feeCollectionChallanId)!, state.payments, state.fines).remainingBalance} className="min-h-10 rounded-lg bg-[#315EFB] px-4 text-xs font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-1">Confirm cash collection</button>
+                      <button type="submit" disabled={!feeCollectionAmount || Number(feeCollectionAmount) <= 0 || Number(feeCollectionAmount) > calculateChallanSummary(openChallans.find((item) => item.id === feeCollectionChallanId)!, state.payments, state.fines).remainingBalance} className="min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-1">Confirm cash collection</button>
                     </>
                   )}
                 </form>
@@ -1804,7 +1804,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                 }}>
                   <label className="grid gap-1 text-xs font-medium">Amount handed over · collected {formatTeacherMoney(selectedHandoverTotal, state.schoolSettings.currency)}<input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-950" type="number" min="0" step="0.01" value={cashHandoverAmount || selectedHandoverTotal.toFixed(2)} onChange={(event) => setCashHandoverAmount(event.target.value)} /></label>
                   <label className="grid gap-1 text-xs font-medium">Note required if amounts differ<input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950" value={cashHandoverNote} onChange={(event) => setCashHandoverNote(event.target.value)} /></label>
-                  <button type="submit" disabled={Math.abs(selectedHandoverTotal - Number(cashHandoverAmount || selectedHandoverTotal)) > 0.009 && !cashHandoverNote.trim()} className="self-end min-h-10 rounded-lg bg-[#315EFB] px-4 text-xs font-semibold text-white disabled:opacity-50">Submit cash handover</button>
+                  <button type="submit" disabled={Math.abs(selectedHandoverTotal - Number(cashHandoverAmount || selectedHandoverTotal)) > 0.009 && !cashHandoverNote.trim()} className="self-end min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white disabled:opacity-50">Submit cash handover</button>
                 </form>
               )}
             </section>
@@ -1878,7 +1878,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         </div>
         <button
           type="submit"
-          className="px-4 py-2.5 bg-[#315EFB] hover:bg-[#254EDB] text-white font-semibold rounded-xl cursor-pointer"
+          className="px-4 py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
         >
           Update Password
         </button>

@@ -5,6 +5,8 @@ import {
   Lock,
   Mail,
   ArrowRight,
+  ArrowLeft,
+  GraduationCap,
   KeyRound,
   CheckCircle2,
   AlertCircle,
@@ -22,6 +24,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
   const {
     state,
     login,
+    register,
     requestPasswordReset,
     confirmPasswordReset,
     sessionExpired,
@@ -30,11 +33,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     toggleDarkMode,
   } = useERP();
 
-  const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot' | 'reset'>('login');
+
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupUsername, setSignupUsername] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
 
   const [resetEmail, setResetEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -60,6 +69,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     if (!res.ok) {
       setError(res.error || 'Authentication failed.');
     }
+  };
+
+  const handleSignupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    const res = await register(
+      fullName,
+      signupEmail,
+      signupUsername,
+      signupPassword,
+      signupConfirmPassword
+    );
+    setSubmitting(false);
+    if (!res.ok) {
+      setError(res.error || 'Unable to create account.');
+      return;
+    }
+    setIdentifier(signupUsername);
+    setPassword(signupPassword);
+    setMode('login');
+    setSuccessMsg('Account created successfully. Sign in with your new credentials.');
   };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
@@ -105,121 +137,44 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     setSuccessMsg('Password updated. You can now sign in with your new credentials.');
   };
 
-  const schoolName = state.schoolSettings.name || 'Hussain High School';
-
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-slate-950 flex flex-col lg:flex-row">
-      {/* Left Institutional Visual & Brand Architecture Column */}
-      <div className="lg:w-[46%] bg-[#172554] text-white p-8 lg:p-12 flex flex-col justify-center relative overflow-hidden border-b lg:border-b-0 lg:border-r border-slate-800">
-        {/* Subtle Architectural Grid & Horizon SVG Background Motif */}
-        <svg
-          className="absolute inset-0 w-full h-full opacity-[0.08] pointer-events-none"
-          viewBox="0 0 800 900"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <defs>
-            <pattern id="aurevia-grid" width="48" height="48" patternUnits="userSpaceOnUse">
-              <path d="M 48 0 L 0 0 0 48" fill="none" stroke="white" strokeWidth="1" />
-            </pattern>
-          </defs>
-          <rect width="800" height="900" fill="url(#aurevia-grid)" />
-          <circle cx="650" cy="180" r="260" stroke="#93C5FD" strokeWidth="1.5" />
-          <circle cx="650" cy="180" r="380" stroke="#7467F0" strokeWidth="1" strokeDasharray="6 6" />
-          <path d="M-100 720 C 180 560, 480 620, 860 440" stroke="#60A5FA" strokeWidth="2" />
-          <path d="M-100 780 C 220 620, 520 680, 860 510" stroke="white" strokeWidth="1" />
-        </svg>
-
-        <div className="relative z-10 max-w-lg">
-          {/* Brand Identity Lockup */}
-          <div className="flex items-center gap-3.5">
-            <SchoolLogo size="md" className="rounded-lg bg-white p-1" />
-            <div>
-              <div className="text-lg font-bold tracking-tight text-white">
-                {schoolName}
-              </div>
-              <div className="text-xs text-slate-300">
-                School Portal · Academic Year {state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.name || 'Current Session'}
-              </div>
-            </div>
-          </div>
-
-          {/* Editorial Headline & Value Statement */}
-          <div className="mt-10 lg:mt-12 space-y-3">
-            <div className="text-[11px] font-mono uppercase tracking-widest text-blue-300">
-              SCHOOL MANAGEMENT PLATFORM
-            </div>
-            <h1 className="text-2xl lg:text-[32px] font-bold tracking-tight text-white leading-[1.2]">
-              Simple, modern school management in one calm workspace.
-            </h1>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Manage students, classes, daily attendance, exam results, and fee challans across connected Admin, Teacher, and Student portals.
-            </p>
-          </div>
-
-          {/* Institutional Metrics Preview Strip */}
-          <div className="mt-8 grid grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <div className="text-[11px] text-slate-300">Portals</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-white mt-0.5">
-                3 Roles
-              </div>
-              <div className="text-[11px] text-blue-200 mt-0.5">Admin · Teacher · Student</div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <div className="text-[11px] text-slate-300">Academics</div>
-              <div className="text-lg font-bold text-emerald-300 mt-0.5">
-                Attendance
-              </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">Classes &amp; results</div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <div className="text-[11px] text-slate-300">Finance</div>
-              <div className="text-lg font-bold text-white mt-0.5">
-                Fee Records
-              </div>
-              <div className="text-[11px] text-slate-300 mt-0.5">Challans &amp; receipts</div>
-            </div>
+    <div className="portal-login">
+      <section className="portal-cover">
+        <div className="portal-cover-brand">
+          <SchoolLogo size="md" className="rounded-xl bg-white p-1.5" />
+          <div>
+            <p>Hussain High School</p>
+            <span>Ali Pur Chatha, Gujranwala</span>
           </div>
         </div>
-      </div>
+        <div className="portal-cover-copy">
+          <p className="portal-eyebrow">Hussain High School Portal</p>
+          <h1>The school<br />workspace<span>.</span></h1>
+          <p>Attendance, classes, exam results, and fee records in one place for administrators, teachers, and students.</p>
+        </div>
+        <div className="portal-cover-footer">
+          <GraduationCap size={20} aria-hidden="true" />
+          <span>{state.schoolSettings.motto}</span>
+        </div>
+      </section>
 
-      {/* Right Authentication Form Area */}
-      <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 lg:p-12">
-        <div className="w-full max-w-[440px]">
+      <main className="portal-login-main">
+        <div className="portal-login-top">
           {onBackToHome && (
-            <button
-              type="button"
-              onClick={onBackToHome}
-              className="mb-3 text-xs font-semibold text-[#2444A1] hover:underline dark:text-blue-300"
-            >
-              ← Back to school homepage
+            <button type="button" onClick={onBackToHome} className="portal-back">
+              <ArrowLeft size={16} /> School website
             </button>
           )}
-        <div className="w-full bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 sm:p-8 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
-          {/* Mobile Brand Header */}
-          <div className="flex items-center justify-between gap-3 mb-6 pb-5 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-3 min-w-0">
-              <SchoolLogo size="sm" className="rounded-md bg-white p-0.5" />
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-white">{schoolName}</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {state.schoolSettings.motto || 'WE FULFILL THE DREAMS OF IQBAL'}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={toggleDarkMode}
-              className="shrink-0 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
-              aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-          </div>
-
+          <button
+            type="button"
+            onClick={toggleDarkMode}
+            className="portal-theme"
+            aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+        </div>
+        <div className="portal-login-form">
           {sessionExpired && (
             <div className="mb-5 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-300">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
@@ -231,7 +186,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
           )}
 
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 flex items-start gap-2.5 text-xs text-red-800 dark:text-red-300">
+            <div role="alert" className="mb-5 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 flex items-start gap-2.5 text-xs text-red-800 dark:text-red-300">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
               <div>{error}</div>
             </div>
@@ -247,11 +202,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
           {mode === 'login' && (
             <form onSubmit={handleLoginSubmit} className="space-y-5">
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+                <h2 className="portal-form-title">
                   Welcome back
                 </h2>
-                <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
-                  Sign in with your institutional email or username to continue to your portal.
+                <p className="portal-form-intro">
+                  Sign in with your school email or username.
                 </p>
               </div>
 
@@ -267,6 +222,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
                   <input
                     id="login-identifier"
                     type="text"
+                    autoComplete="username"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="Enter your school email or username"
@@ -302,6 +258,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
                   <input
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full pl-10 pr-10 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
@@ -326,18 +284,78 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="rounded border-slate-300 text-[#315EFB] focus:ring-[#315EFB]"
                   />
-                  <span>Remember me for 7 days</span>
+                  <span>Keep session active for 7 days in this tab</span>
                 </label>
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 px-4 bg-[#315EFB] hover:bg-[#254EDB] disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                className="portal-submit"
               >
-                <span>{submitting ? 'Signing in to workspace...' : 'Sign In'}</span>
+                <span>{submitting ? 'Signing in…' : 'Sign in'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                New to the school portal?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setSuccessMsg(null);
+                    setMode('signup');
+                  }}
+                  className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
+                >
+                  Create an account
+                </button>
+              </p>
+            </form>
+          )}
+
+          {mode === 'signup' && (
+            <form onSubmit={handleSignupSubmit} className="space-y-4">
+              <div>
+                <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  Create your account
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Register a student account to access the school portal.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Full name</label>
+                <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Email</label>
+                <input type="email" value={signupEmail} onChange={(e) => setSignupEmail(e.target.value)} placeholder="Your school email" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Username</label>
+                <input type="text" value={signupUsername} onChange={(e) => setSignupUsername(e.target.value)} placeholder="Choose a username" autoComplete="username" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Password</label>
+                  <input type="password" value={signupPassword} onChange={(e) => setSignupPassword(e.target.value)} placeholder="Min. 8 characters" autoComplete="new-password" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Confirm password</label>
+                  <input type="password" value={signupConfirmPassword} onChange={(e) => setSignupConfirmPassword(e.target.value)} placeholder="Repeat password" autoComplete="new-password" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
+                </div>
+              </div>
+              <button type="submit" disabled={submitting} className="portal-submit">
+                <span>{submitting ? 'Creating account…' : 'Create account'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                Already registered?{' '}
+                <button type="button" onClick={() => setMode('login')} className="font-semibold text-[#315EFB] hover:underline cursor-pointer">
+                  Sign in
+                </button>
+              </p>
             </form>
           )}
 
@@ -455,8 +473,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
             </form>
           )}
         </div>
-        </div>
-      </div>
+        <p className="portal-login-footer">Hussain High School · School portal</p>
+      </main>
     </div>
   );
 };
