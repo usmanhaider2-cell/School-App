@@ -12,6 +12,9 @@ import { SchoolLogo } from './components/ui/SchoolLogo.tsx';
 
 function RootRouter() {
   const { currentUser, isLoading, sessionExpired, clearSessionExpired } = useERP();
+  const [verificationToken, setVerificationToken] = React.useState(() =>
+    window.location.pathname === '/portal' ? new URLSearchParams(window.location.hash.slice(1)).get('verify') : null,
+  );
   const [showPortalLogin, setShowPortalLogin] = React.useState(() => window.location.pathname === '/portal');
 
   if (isLoading) {
@@ -36,9 +39,10 @@ function RootRouter() {
     );
   }
 
-  if (!currentUser) {
+  if (!currentUser || verificationToken !== null) {
     return showPortalLogin || sessionExpired ? (
-      <AuthScreen onBackToHome={() => {
+      <AuthScreen verificationToken={verificationToken} onBackToHome={() => {
+        setVerificationToken(null);
         window.history.replaceState(null, '', '/');
         clearSessionExpired();
         setShowPortalLogin(false);

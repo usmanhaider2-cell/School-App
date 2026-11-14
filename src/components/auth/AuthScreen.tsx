@@ -12,6 +12,8 @@ import {
   AlertCircle,
   Sun,
   Moon,
+  ShieldCheck,
+  BookOpen,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import { SchoolLogo } from '../ui/SchoolLogo.tsx';
@@ -19,13 +21,13 @@ import { Role } from '../../types/erp.ts';
 
 interface AuthScreenProps {
   onBackToHome?: () => void;
+  verificationToken?: string | null;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificationToken }) => {
   const {
     state,
     login,
-    register,
     requestPasswordReset,
     confirmPasswordReset,
     sessionExpired,
@@ -34,13 +36,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     toggleDarkMode,
   } = useERP();
 
-  const [mode, setMode] = useState<'login' | 'signup' | 'forgot' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'sent' | 'complete' | 'forgot' | 'reset'>(verificationToken != null ? 'complete' : 'login');
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<Role | ''>('');
   const [fullName, setFullName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
+  const [demoLink, setDemoLink] = useState('');
   const [signupUsername, setSignupUsername] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
@@ -73,28 +76,42 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     }
   };
 
-  const handleSignupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitRegistration = async (event: React.FormEvent, complete: boolean) => {
+    event.preventDefault();
     setError(null);
     setSuccessMsg(null);
     setSubmitting(true);
-    const res = await register(
-      fullName,
-      signupEmail,
-      signupUsername,
-      signupPassword,
-      signupConfirmPassword
-    );
-    setSubmitting(false);
-    if (!res.ok) {
-      setError(res.error || 'Unable to create account.');
-      return;
+    try {
+      const response = await fetch(complete ? '/api/auth/signup/complete' : '/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(complete
+          ? { token: verificationToken, fullName, username: signupUsername, password: signupPassword, confirmPassword: signupConfirmPassword }
+          : { email: signupEmail }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || 'Registration is temporarily unavailable.');
+        return;
+      }
+      if (complete) {
+        window.history.replaceState(null, '', '/portal');
+        setIdentifier(data.identifier);
+        setPassword('');
+        setSignupPassword('');
+        setSignupConfirmPassword('');
+        setSelectedRole('Student');
+        setSuccessMsg('Your email is verified and your student account is ready. Sign in to continue.');
+        setMode('login');
+      } else {
+        setDemoLink(data.demoLink || '');
+        setMode('sent');
+      }
+    } catch {
+      setError('Could not reach the portal. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-    setIdentifier(signupUsername);
-    setPassword(signupPassword);
-    setSelectedRole('Student');
-    setMode('login');
-    setSuccessMsg('Account created successfully. Sign in with your new credentials.');
   };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
@@ -116,7 +133,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     setGeneratedTokenHint(res.demoResetToken || '');
     setResetToken(res.demoResetToken || '');
     setMode('reset');
-    setSuccessMsg('Verification token generated. Enter your new password below.');
+    setSuccessMsg('If an active account matches that address, you will receive a recovery code by email.');
   };
 
   const handleResetConfirm = async (e: React.FormEvent) => {
@@ -135,7 +152,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
       return;
     }
     setIdentifier(resetEmail.trim());
-    setPassword(newPassword);
+    setPassword('');
+    setNewPassword('');
     setMode('login');
     setSuccessMsg('Password updated. You can now sign in with your new credentials.');
   };
@@ -177,7 +195,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
             {darkMode ? <Sun size={18} /> : <Moon size={18} />}
           </button>
         </div>
-        <div className="portal-login-form">
+        <div className="portal-login-form" aria-busy={submitting}>
           {sessionExpired && (
             <div className="mb-5 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-300">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
@@ -196,7 +214,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
           )}
 
           {successMsg && (
-            <div className="mb-5 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+            <div role="status" className="mb-5 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
               <div>{successMsg}</div>
             </div>
@@ -213,29 +231,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
                 </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="login-role"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
-                  Choose module
-                </label>
-                <select
-                  id="login-role"
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value as Role | '')}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
-                  required
-                >
-                  <option value="">Select a module</option>
-                  <option value="Admin">Admin Dashboard</option>
-                  <option value="Teacher">Teacher Dashboard</option>
-                  <option value="Student">Student Dashboard</option>
-                </select>
-                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Sign in with an account assigned to the selected module.
-                </p>
-              </div>
+              <fieldset>
+                <legend className="mb-2 text-xs font-semibold">Choose your portal</legend>
+                <div className="portal-role-grid">
+                  {([
+                    ['Admin', 'Administrator', ShieldCheck],
+                    ['Teacher', 'Teacher', BookOpen],
+                    ['Student', 'Student', GraduationCap],
+                  ] as const).map(([role, label, Icon]) => (
+                    <label key={role}>
+                      <input className="sr-only" type="radio" name="portal-role" value={role}
+                        checked={selectedRole === role} onChange={() => setSelectedRole(role)} required />
+                      <span><Icon size={19} aria-hidden="true" />{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
               <div>
                 <label
@@ -340,49 +351,76 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
             </form>
           )}
 
-          {mode === 'signup' && (
-            <form onSubmit={handleSignupSubmit} className="space-y-4">
+          {(mode === 'signup' || mode === 'sent') && (
+            <form onSubmit={(event) => submitRegistration(event, false)} className="space-y-5">
+              <div className="portal-mail-icon"><Mail size={24} aria-hidden="true" /></div>
               <div>
-                <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  Create your account
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Register a student account to access the school portal.
+                <h2 className="portal-form-title">{mode === 'sent' ? 'Check your inbox' : 'Create a student account'}</h2>
+                <p className="portal-form-intro">
+                  {mode === 'sent'
+                    ? <>If the address is eligible, a verification link will arrive at <strong>{signupEmail}</strong>. The link is valid for 30 minutes.</>
+                    : 'Enter your email to receive a link. You’ll choose your username and password after opening it.'}
                 </p>
               </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Full name</label>
-                <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Your full name" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Email</label>
-                <input type="email" value={signupEmail} onChange={(e) => setSignupEmail(e.target.value)} placeholder="Your school email" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Username</label>
-                <input type="text" value={signupUsername} onChange={(e) => setSignupUsername(e.target.value)} placeholder="Choose a username" autoComplete="username" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Password</label>
-                  <input type="password" value={signupPassword} onChange={(e) => setSignupPassword(e.target.value)} placeholder="Min. 8 characters" autoComplete="new-password" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Confirm password</label>
-                  <input type="password" value={signupConfirmPassword} onChange={(e) => setSignupConfirmPassword(e.target.value)} placeholder="Repeat password" autoComplete="new-password" className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white" required />
-                </div>
-              </div>
-              <button type="submit" disabled={submitting} className="portal-submit">
-                <span>{submitting ? 'Creating account…' : 'Create account'}</span>
-                <ArrowRight className="w-4 h-4" />
+              {mode === 'signup' && (
+                <label className="portal-field">
+                  Email address
+                  <input type="email" autoComplete="email" required maxLength={254} value={signupEmail}
+                    onChange={(event) => setSignupEmail(event.target.value)} />
+                </label>
+              )}
+              {mode === 'sent' && demoLink && (
+                <a href={new URL(demoLink).pathname + new URL(demoLink).hash} className="portal-submit">Open demo verification link <ArrowRight size={16} /></a>
+              )}
+              <button type="submit" disabled={submitting} className={mode === 'sent' ? 'portal-secondary' : 'portal-submit'}>
+                {submitting ? 'Sending…' : mode === 'sent' ? 'Resend verification link' : 'Send verification link'}
+                {mode === 'signup' && <ArrowRight size={16} />}
               </button>
-              <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-                Already registered?{' '}
-                <button type="button" onClick={() => setMode('login')} className="font-semibold text-[#315EFB] hover:underline cursor-pointer">
-                  Sign in
-                </button>
-              </p>
+              <div className="flex flex-wrap justify-center gap-x-5 gap-y-2">
+                {mode === 'sent' && <button type="button" disabled={submitting} className="portal-text-action"
+                  onClick={() => { setError(null); setMode('signup'); }}>Use another email</button>}
+                <button type="button" disabled={submitting} className="portal-text-action"
+                  onClick={() => { setError(null); setMode('login'); }}>Back to sign in</button>
+              </div>
+            </form>
+          )}
+
+          {mode === 'complete' && (
+            <form onSubmit={(event) => submitRegistration(event, true)} className="space-y-5">
+              <div className="portal-mail-icon"><ShieldCheck size={24} aria-hidden="true" /></div>
+              <div>
+                <h2 className="portal-form-title">Set up your account</h2>
+                <p className="portal-form-intro">Choose the details you’ll use to sign in to the student portal.</p>
+              </div>
+              <label className="portal-field">
+                Full name
+                <input type="text" autoComplete="name" required maxLength={100} value={fullName}
+                  onChange={(event) => setFullName(event.target.value)} />
+              </label>
+              <label className="portal-field">
+                Username
+                <input type="text" autoComplete="username" required minLength={3} maxLength={32} value={signupUsername}
+                  onChange={(event) => setSignupUsername(event.target.value)} />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="portal-field">
+                  Password
+                  <input type="password" autoComplete="new-password" required minLength={8} maxLength={128}
+                    aria-describedby="signup-password-help" value={signupPassword}
+                    onChange={(event) => setSignupPassword(event.target.value)} />
+                </label>
+                <label className="portal-field">
+                  Confirm password
+                  <input type="password" autoComplete="new-password" required minLength={8} maxLength={128}
+                    value={signupConfirmPassword} onChange={(event) => setSignupConfirmPassword(event.target.value)} />
+                </label>
+              </div>
+              <p id="signup-password-help" className="portal-form-hint">Use at least 8 characters with an uppercase letter, a lowercase letter, and a number.</p>
+              <button type="submit" className="portal-submit" disabled={submitting}>
+                {submitting ? 'Creating account…' : 'Verify email and create account'} <ArrowRight size={16} />
+              </button>
+              <button type="button" disabled={submitting} className="portal-text-action"
+                onClick={() => { window.history.replaceState(null, '', '/portal'); setError(null); setMode('signup'); }}>Request a new link</button>
             </form>
           )}
 
@@ -393,7 +431,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
                   Password Recovery
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Enter your institutional email to generate a time-limited verification token.
+                  Enter your registered email address to receive a recovery code.
                 </p>
               </div>
 

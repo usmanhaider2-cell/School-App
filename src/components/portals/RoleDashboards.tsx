@@ -384,6 +384,12 @@ export const StudentDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
         schoolName={state.schoolSettings.name}
         subtitle={`${classInfo?.name || 'Class not assigned'} · ${section?.name || 'Section not assigned'}`}
       />
+      {!profile && currentUser?.emailVerifiedAt && (
+        <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+          <h2 className="font-semibold">Email verified. Enrollment pending.</h2>
+          <p className="mt-1">Contact the school office to link your account to your class and student record.</p>
+        </section>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="My Class" value={classInfo?.name || '—'} detail={section?.name || 'Section not assigned'} icon={GraduationCap} />
         <MetricCard label="Attendance" value={`${attendanceStats.percentage}%`} detail={`${attendanceStats.present} present · ${attendanceStats.absent} absent`} icon={CalendarCheck} />

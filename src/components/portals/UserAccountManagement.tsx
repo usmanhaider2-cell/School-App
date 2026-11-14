@@ -162,6 +162,12 @@ export const UserAccountManagement: React.FC<{
   const passwordIsValid = (password: string) =>
     password.length >= 8 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password);
 
+  const verifiedSignup = role === 'Student' && state.users.some((user) =>
+    user.role === 'Student' && user.emailVerifiedAt &&
+    user.email.toLowerCase() === newAccount.email.trim().toLowerCase() &&
+    !studentProfilesByUser.has(user.id),
+  );
+
   const submitNewAccount = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
@@ -180,11 +186,11 @@ export const UserAccountManagement: React.FC<{
       setFormError('Select at least one module access level for the administrator account.');
       return;
     }
-    if (!passwordIsValid(newAccount.password)) {
+    if (!verifiedSignup && !passwordIsValid(newAccount.password)) {
       setFormError(PASSWORD_REQUIREMENTS);
       return;
     }
-    if (newAccount.password !== newAccount.confirmPassword) {
+    if (!verifiedSignup && newAccount.password !== newAccount.confirmPassword) {
       setFormError('The password and confirmation do not match.');
       return;
     }
@@ -212,7 +218,7 @@ export const UserAccountManagement: React.FC<{
       teacherDetails: role === 'Teacher'
         ? { employeeId: newAccount.employeeId, department: newAccount.department }
         : undefined,
-    }, `${role} Account Created`);
+    }, verifiedSignup ? 'Student enrolled' : `${role} Account Created`);
     if (result.ok) {
       setCreateOpen(false);
       setNewAccount((previous) => ({
@@ -626,7 +632,7 @@ export const UserAccountManagement: React.FC<{
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-medium">Full name<input required value={newAccount.fullName} onChange={(event) => setField('fullName', event.target.value)} className={`${inputClass} mt-1`} /></label>
               <label className="block text-sm font-medium">Email<input required type="email" value={newAccount.email} onChange={(event) => setField('email', event.target.value)} className={`${inputClass} mt-1`} /></label>
-              <label className="block text-sm font-medium">Username<input required value={newAccount.username} onChange={(event) => setField('username', event.target.value)} className={`${inputClass} mt-1`} /></label>
+              {!verifiedSignup && <label className="block text-sm font-medium">Username<input required value={newAccount.username} onChange={(event) => setField('username', event.target.value)} className={`${inputClass} mt-1`} /></label>}
               <label className="block text-sm font-medium">Phone (optional)<input type="tel" value={newAccount.phone} onChange={(event) => setField('phone', event.target.value)} className={`${inputClass} mt-1`} /></label>
               {role === 'Student' && (
                 <>
@@ -676,6 +682,7 @@ export const UserAccountManagement: React.FC<{
                   )}
                 </div>
               )}
+              {!verifiedSignup && <>
               <label className="block text-sm font-medium">Initial password
                 <span className="relative mt-1 block">
                   <input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={newAccount.password} onChange={(event) => setField('password', event.target.value)} className={`${inputClass} pr-10`} />
@@ -683,12 +690,13 @@ export const UserAccountManagement: React.FC<{
                 </span>
               </label>
               <label className="block text-sm font-medium">Confirm password<input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={newAccount.confirmPassword} onChange={(event) => setField('confirmPassword', event.target.value)} className={`${inputClass} mt-1`} /></label>
+              </>}
             </div>
-            <p className="text-xs text-slate-500">{PASSWORD_REQUIREMENTS}{role === 'Admin' && ' You can adjust this administrator’s access later from account details.'}</p>
+            <p className="text-xs text-slate-500">{verifiedSignup ? 'This student already verified their email. Saving will enroll them using their existing sign-in.' : PASSWORD_REQUIREMENTS}{role === 'Admin' && ' You can adjust this administrator’s access later from account details.'}</p>
             {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{formError}</p>}
             <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
               <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700">Cancel</button>
-              <button type="submit" disabled={!canCreateRole(role)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">Create account</button>
+              <button type="submit" disabled={!canCreateRole(role)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">{verifiedSignup ? 'Enroll student' : 'Create account'}</button>
             </div>
           </form>
         </div>

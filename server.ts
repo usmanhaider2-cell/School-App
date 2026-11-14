@@ -4,6 +4,7 @@ import { createServer as createViteServer } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { emailConfigured, sendSchoolEmail } from './mail.ts';
 import { createEmptyERPState } from './src/data/emptyState.ts';
 import { formatPKR, getPakistanDate } from './src/utils/localization.ts';
 import {
@@ -26,7 +27,7 @@ import {
 const DEMO_MODE = process.argv.includes('--demo');
 const PORT = DEMO_MODE ? 3002 : 3001;
 const HOST = DEMO_MODE ? '127.0.0.1' : '0.0.0.0';
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.env.SCHOOL_DATA_DIR || 'data');
 const DB_FILE = path.join(DATA_DIR, 'northstar_erp_db.json');
 const ADDITIONAL_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const ADDITIONAL_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
@@ -50,9 +51,45 @@ interface SessionRecord {
 interface PersistedStorage {
   erp: ERPDatabaseState;
   credentials: Record<string, CredentialRecord>;
+  signupLinks?: Record<string, { email: string; expiresAt: number }>;
 }
 
 const activeSessions = new Map<string, SessionRecord>();
+
+const SIGNUP_LINK_TTL = 30 * 60 * 1000;
+const mailLimits = new Map<string, { count: number; expiresAt: number }>();
+
+function canRequestMail(ip: string, email: string, action: string): boolean {
+  const now = Date.now();
+  for (const [key, limit] of mailLimits) {
+    if (limit.expiresAt <= now) mailLimits.delete(key);
+  }
+  const rules = [
+    { key: `ip:${ip}`, max: 30, ttl: 15 * 60 * 1000 },
+    { key: `${action}:${email}`, max: 1, ttl: 60 * 1000 },
+  ];
+  if (rules.some(({ key, max }) => (mailLimits.get(key)?.count ?? 0) >= max)) return false;
+  for (const { key, ttl } of rules) {
+    const limit = mailLimits.get(key) ?? { count: 0, expiresAt: now + ttl };
+    limit.count++;
+    mailLimits.set(key, limit);
+  }
+  return true;
+}
+
+function tokenDigest(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function signupPage(): URL | null {
+  try {
+    const url = new URL(DEMO_MODE ? `http://localhost:${PORT}` : process.env.APP_URL || '');
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) return null;
+    return new URL('/portal', url.origin);
+  } catch {
+    return null;
+  }
+}
 
 function revokeSessionsForUser(userId: string): void {
   for (const [token, session] of activeSessions) {
@@ -203,12 +240,22 @@ if (!DEMO_MODE && adminAccount && ADDITIONAL_ADMIN_EMAIL && ADDITIONAL_ADMIN_PAS
   saveDatabase();
 }
 
-function saveDatabase() {
+function persistDatabase(storage: PersistedStorage) {
   if (DEMO_MODE) return;
+  const pendingFile = `${DB_FILE}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(dbStorage, null, 2), 'utf-8');
-  } catch (e) {
-    console.error('Failed to persist database:', e);
+    fs.writeFileSync(pendingFile, JSON.stringify(storage, null, 2), 'utf-8');
+    fs.renameSync(pendingFile, DB_FILE);
+  } finally {
+    fs.rmSync(pendingFile, { force: true });
+  }
+}
+
+function saveDatabase() {
+  try {
+    persistDatabase(dbStorage);
+  } catch (error) {
+    console.error('Failed to persist database:', error);
   }
 }
 
@@ -554,65 +601,98 @@ async function startServer() {
   });
 
   // --- AUTHENTICATION ROUTES ---
-  app.post('/api/auth/signup', (req: Request, res: Response) => {
-    const { fullName, email, username, password, confirmPassword } = req.body || {};
-    if (
-      typeof fullName !== 'string' ||
-      typeof email !== 'string' ||
-      typeof username !== 'string' ||
-      typeof password !== 'string' ||
-      typeof confirmPassword !== 'string'
-    ) {
-      return res.status(400).json({ error: 'Full name, email, username, and password are required.' });
-    }
-
-    const trimmedName = fullName.trim();
-    const emailLower = email.trim().toLowerCase();
-    const usernameLower = username.trim().toLowerCase();
-    if (!trimmedName || !emailLower || !usernameLower || !password) {
-      return res.status(400).json({ error: 'Full name, email, username, and password are required.' });
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+  app.post('/api/auth/signup', async (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (email.length > 254 || !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email)) {
       return res.status(400).json({ error: 'Enter a valid email address.' });
     }
-    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(usernameLower)) {
+    const page = signupPage();
+    if (!page || (!DEMO_MODE && !emailConfigured)) {
+      return res.status(503).json({ error: 'Registration email is unavailable. Please contact the school office.' });
+    }
+    if (!canRequestMail(req.ip ?? req.socket.remoteAddress ?? 'unknown', email, 'signup')) {
+      return res.status(429).json({ error: 'Too many requests. Wait a minute before trying again.' });
+    }
+
+    if (dbStorage.erp.users.some((user) => user.email.toLowerCase() === email)) {
+      return res.status(202).json({ ok: true });
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const digest = tokenDigest(token);
+    page.hash = new URLSearchParams({ verify: token }).toString();
+    const signupLinks = Object.fromEntries(
+      Object.entries(dbStorage.signupLinks ?? {}).filter(([, link]) => link.expiresAt > Date.now()),
+    );
+    signupLinks[digest] = { email, expiresAt: Date.now() + SIGNUP_LINK_TTL };
+    try {
+      persistDatabase({ ...dbStorage, signupLinks });
+      dbStorage.signupLinks = signupLinks;
+      if (!DEMO_MODE) {
+        await sendSchoolEmail(email, 'Verify your Hussain High School portal email',
+          `Open this link within 30 minutes to verify your email and create your student account:\n\n${page.href}\n\nIf you did not request an account, you can ignore this message.`);
+      }
+      return res.status(202).json({ ok: true, ...(DEMO_MODE && { demoLink: page.href }) });
+    } catch {
+      mailLimits.delete(`signup:${email}`);
+      console.error('Could not prepare or deliver the registration email.');
+      return res.status(503).json({ error: 'We could not send the verification email. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/signup/complete', (req: Request, res: Response) => {
+    const { token, fullName, username, password, confirmPassword } = req.body || {};
+    const digest = typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? tokenDigest(token) : '';
+    const pending = dbStorage.signupLinks?.[digest];
+    if (!pending || pending.expiresAt <= Date.now()) {
+      return res.status(400).json({ error: 'This verification link is invalid, expired, or already used. Request a new link or sign in.' });
+    }
+    if (typeof fullName !== 'string' || !fullName.trim() || fullName.trim().length > 100) {
+      return res.status(400).json({ error: 'Enter your full name using up to 100 characters.' });
+    }
+    if (typeof username !== 'string' || !/^[a-zA-Z0-9._-]{3,32}$/.test(username.trim())) {
       return res.status(400).json({ error: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.' });
     }
-    if (!passwordMeetsRequirements(password)) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
+    if (typeof password !== 'string' || password.length > 128 || !passwordMeetsRequirements(password)) {
+      return res.status(400).json({ error: 'Use 8–128 characters with an uppercase letter, a lowercase letter, and a number.' });
     }
     if (password !== confirmPassword) {
       return res.status(400).json({ error: 'Passwords do not match.' });
     }
-    if (dbStorage.erp.users.some((user) => user.email.toLowerCase() === emailLower)) {
-      return res.status(400).json({ error: 'That email is already registered.' });
+    if (dbStorage.erp.users.some((user) => user.email.toLowerCase() === pending.email)) {
+      return res.status(409).json({ error: 'An account already exists for this email. Please sign in.' });
     }
-    if (dbStorage.erp.users.some((user) => user.username.toLowerCase() === usernameLower)) {
-      return res.status(400).json({ error: 'That username is already in use.' });
+    const cleanUsername = username.trim().toLowerCase();
+    if (dbStorage.erp.users.some((user) => user.username.toLowerCase() === cleanUsername)) {
+      return res.status(409).json({ error: 'That username is already in use.' });
     }
 
-    const nowIso = new Date().toISOString();
-    const userId = `usr-std-${crypto.randomBytes(8).toString('hex')}`;
+    const now = new Date().toISOString();
     const user: User = {
-      id: userId,
-      fullName: trimmedName,
-      email: email.trim(),
+      id: `usr-std-${crypto.randomBytes(8).toString('hex')}`,
+      fullName: fullName.trim(),
+      email: pending.email,
+      emailVerifiedAt: now,
       username: username.trim(),
       role: 'Student',
       status: 'Active',
       phone: '',
       lastLoginAt: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      createdAt: now,
+      updatedAt: now,
     };
-    dbStorage.erp.users.push(user);
-    dbStorage.credentials[userId] = createCredential(userId, password);
-    saveDatabase();
-
-    return res.status(201).json({
-      message: 'Account created successfully. You can now sign in.',
-      identifier: user.username,
-    });
+    const credentials = { ...dbStorage.credentials, [user.id]: createCredential(user.id, password) };
+    const erp = { ...dbStorage.erp, users: [...dbStorage.erp.users, user] };
+    const signupLinks = Object.fromEntries(
+      Object.entries(dbStorage.signupLinks ?? {}).filter(([, link]) => link.email !== pending.email),
+    );
+    try {
+      persistDatabase({ erp, credentials, signupLinks });
+    } catch {
+      return res.status(503).json({ error: 'We could not save your account. Please try again.' });
+    }
+    Object.assign(dbStorage, { erp, credentials, signupLinks });
+    return res.status(201).json({ identifier: user.username });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
@@ -692,30 +772,38 @@ async function startServer() {
     });
   });
 
-  app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
-    const { email } = req.body || {};
-    if (!email) {
-      return res.status(400).json({ error: 'Please provide your registered institutional email address.' });
+  app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (email.length > 254 || !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email)) {
+      return res.status(400).json({ error: 'Enter your registered email address.' });
     }
-    const user = dbStorage.erp.users.find((u) => u.email.toLowerCase() === String(email).trim().toLowerCase());
-    if (!user) {
-      return res.status(404).json({ error: 'No active account found with that email address.' });
+    if (!DEMO_MODE && !emailConfigured) {
+      return res.status(503).json({ error: 'Recovery email is unavailable. Please contact the school office.' });
     }
-    const resetCode = `NSA-${Math.floor(100000 + Math.random() * 900000)}`;
-    const cred = dbStorage.credentials[user.id];
-    if (!cred) {
-      return res.status(409).json({ error: 'Account credentials are not configured.' });
+    if (!canRequestMail(req.ip ?? req.socket.remoteAddress ?? 'unknown', email, 'reset')) {
+      return res.status(429).json({ error: 'Too many requests. Wait a minute before trying again.' });
     }
-    cred.resetToken = resetCode;
-    cred.resetExpiresAt = Date.now() + 1000 * 60 * 15;
-    dbStorage.credentials[user.id] = cred;
-    saveDatabase();
+    const user = dbStorage.erp.users.find((entry) => entry.email.toLowerCase() === email && entry.status === 'Active');
+    const cred = user && dbStorage.credentials[user.id];
+    if (!cred) return res.json({ ok: true });
 
-    return res.json({
-      message: 'Verification token generated for password reset.',
-      demoResetToken: resetCode,
-      email: user.email,
-    });
+    const resetCode = crypto.randomBytes(16).toString('hex');
+    const updatedCredential = { ...cred, resetToken: tokenDigest(resetCode), resetExpiresAt: Date.now() + 15 * 60 * 1000 };
+    try {
+      if (!DEMO_MODE) {
+        await sendSchoolEmail(email, 'Hussain High School password reset',
+          `Enter this code in the portal within 15 minutes:\n\n${resetCode}\n\nIf you did not request a reset, you can ignore this message.`);
+      }
+      if (dbStorage.credentials[cred.userId] === cred) {
+        const credentials = { ...dbStorage.credentials, [cred.userId]: updatedCredential };
+        persistDatabase({ ...dbStorage, credentials });
+        dbStorage.credentials = credentials;
+      }
+      return res.json({ ok: true, ...(DEMO_MODE && { demoResetToken: resetCode }) });
+    } catch {
+      mailLimits.delete(`reset:${email}`);
+      return res.status(503).json({ error: 'We could not send the recovery email. Please try again.' });
+    }
   });
 
   app.post('/api/auth/reset-password', (req: Request, res: Response) => {
@@ -731,14 +819,21 @@ async function startServer() {
       return res.status(404).json({ error: 'Account not found.' });
     }
     const cred = dbStorage.credentials[user.id];
-    if (!cred || !cred.resetToken || cred.resetToken !== String(resetToken).trim()) {
+    if (!cred || !cred.resetToken || cred.resetToken !== tokenDigest(String(resetToken).trim())) {
       return res.status(400).json({ error: 'Invalid password reset verification token.' });
     }
     if (cred.resetExpiresAt && Date.now() > cred.resetExpiresAt) {
       return res.status(400).json({ error: 'Reset verification token has expired. Please request a new one.' });
     }
 
-    dbStorage.credentials[user.id] = createCredential(user.id, String(newPassword));
+    const credentials = { ...dbStorage.credentials, [user.id]: createCredential(user.id, String(newPassword)) };
+    try {
+      persistDatabase({ ...dbStorage, credentials });
+    } catch {
+      return res.status(503).json({ error: 'Could not save your new password. Please try again.' });
+    }
+    dbStorage.credentials = credentials;
+    revokeSessionsForUser(user.id);
     addAuditLog(user, 'Completed Password Reset', 'Security', user.email, 'User reset account password via token workflow.');
     saveDatabase();
     return res.json({ success: true, message: 'Password has been reset. You may now sign in.' });
@@ -803,8 +898,8 @@ async function startServer() {
             fullAccess,
           } = payload;
 
-          if (!fullName || !email || !username || !role) {
-            return res.status(400).json({ error: 'Full name, email, username, and role are required.' });
+          if (!fullName || !email || !role) {
+            return res.status(400).json({ error: 'Full name, email, and role are required.' });
           }
           if (!['Student', 'Teacher', 'Admin'].includes(role)) {
             return res.status(400).json({ error: 'Select a supported account role.' });
@@ -824,22 +919,28 @@ async function startServer() {
               });
             }
           }
-          if (!passwordMeetsRequirements(String(password || ''))) {
-            return res.status(400).json({ error: 'Initial password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
-          }
           const emailLower = String(email).trim().toLowerCase();
-          const usernameLower = String(username).trim().toLowerCase();
+          const usernameLower = String(username || '').trim().toLowerCase();
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
             return res.status(400).json({ error: 'Enter a valid email address.' });
           }
-          if (!/^[a-zA-Z0-9._-]{3,32}$/.test(usernameLower)) {
-            return res.status(400).json({ error: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.' });
-          }
-          if (erp.users.some((u) => u.email.toLowerCase() === emailLower)) {
+          const existing = erp.users.find((user) => user.email.toLowerCase() === emailLower);
+          const enrolled = existing && erp.studentProfiles.some((profile) => profile.userId === existing.id);
+          const verifiedStudent = role === 'Student' && existing?.role === 'Student' &&
+            existing.emailVerifiedAt && !enrolled ? existing : undefined;
+          if (existing && !verifiedStudent) {
             return res.status(400).json({ error: `Email "${email}" is already assigned to another user.` });
           }
-          if (erp.users.some((u) => u.username.toLowerCase() === usernameLower)) {
-            return res.status(400).json({ error: `Username "${username}" is already in use.` });
+          if (!verifiedStudent) {
+            if (!passwordMeetsRequirements(String(password || ''))) {
+              return res.status(400).json({ error: 'Initial password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
+            }
+            if (!/^[a-zA-Z0-9._-]{3,32}$/.test(usernameLower)) {
+              return res.status(400).json({ error: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.' });
+            }
+            if (erp.users.some((user) => user.username.toLowerCase() === usernameLower)) {
+              return res.status(400).json({ error: `Username "${username}" is already in use.` });
+            }
           }
 
           if (role === 'Student') {
@@ -890,7 +991,7 @@ async function startServer() {
             }
           }
 
-          const newUserId = `usr-${role.toLowerCase().slice(0, 3)}-${Date.now()}`;
+          const newUserId = verifiedStudent?.id ?? `usr-${role.toLowerCase().slice(0, 3)}-${Date.now()}`;
           const nowIso = new Date().toISOString();
           const newUser: User = {
             id: newUserId,
@@ -910,8 +1011,14 @@ async function startServer() {
               : {}),
           };
 
-          erp.users.push(newUser);
-          dbStorage.credentials[newUserId] = createCredential(newUserId, String(password));
+          if (verifiedStudent) {
+            verifiedStudent.fullName = newUser.fullName;
+            verifiedStudent.phone = newUser.phone;
+            verifiedStudent.updatedAt = nowIso;
+          } else {
+            erp.users.push(newUser);
+            dbStorage.credentials[newUserId] = createCredential(newUserId, String(password));
+          }
 
           if (role === 'Student' && studentDetails) {
             erp.studentProfiles.push({
@@ -961,6 +1068,10 @@ async function startServer() {
             });
           }
 
+          if (verifiedStudent) {
+            addAuditLog(actor, 'Enrolled Student', 'Users & Accounts', newUserId, 'Linked enrollment to a verified student account.');
+            break;
+          }
           addAuditLog(actor, `Created ${role} Account`, 'Users & Accounts', `${newUser.fullName} (${newUser.email})`, `Provisioned active ${role} account.`);
           break;
         }

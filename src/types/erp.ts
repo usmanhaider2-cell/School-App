@@ -77,6 +77,7 @@ export interface AcademicTerm {
 }
 
 export interface User {
+  emailVerifiedAt?: string;
   id: string;
   email: string;
   username: string;

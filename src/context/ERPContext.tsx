@@ -22,7 +22,6 @@ interface ERPContextValue {
   addToast: (title: string, message: string, type?: ToastMessage['type']) => void;
   removeToast: (id: string) => void;
   login: (identifier: string, password: string, rememberMe: boolean, requestedRole: Role) => Promise<{ ok: boolean; error?: string }>;
-  register: (fullName: string, email: string, username: string, password: string, confirmPassword: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; demoResetToken?: string; error?: string }>;
   confirmPasswordReset: (email: string, resetToken: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
@@ -158,29 +157,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: 'Unable to reach authentication server. Please try again.' };
-    }
-  };
-
-  const register = async (
-    fullName: string,
-    email: string,
-    username: string,
-    password: string,
-    confirmPassword: string
-  ) => {
-    try {
-      const res = await fetch('/api/auth/signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName, email, username, password, confirmPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { ok: false, error: data.error || 'Unable to create account.' };
-      }
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'Unable to reach the registration server. Please try again.' };
     }
   };
 
@@ -348,7 +324,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast,
         removeToast,
         login,
-        register,
         logout,
         requestPasswordReset,
         confirmPasswordReset,
