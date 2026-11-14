@@ -1,26 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, MoreVertical, Plus, Search, UserRound, X } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
-import { Role, User } from '../../types/erp.ts';
+import { ADMIN_ACCESS_MODULES, AdminAccessModule, AdminModuleAccess, Role, User } from '../../types/erp.ts';
 import { StatusIndicator } from '../ui/PrintDocuments.tsx';
+import {
+  canAccessAdminModule,
+  getAdminAccessSummary,
+  getAdminModuleAccessLevel,
+  isFullAccessAdmin,
+} from '../../utils/adminPermissions.ts';
 
 type DirectoryRole = Role;
 
 const PAGE_SIZE = 20;
 const PASSWORD_REQUIREMENTS = 'At least 8 characters, including uppercase, lowercase, and a number.';
 
-export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initialRole }) => {
+export const UserAccountManagement: React.FC<{
+  initialRole?: Role;
+  autoOpenCreate?: boolean;
+}> = ({ initialRole, autoOpenCreate = true }) => {
   const { state, currentUser, mutate } = useERP();
-  const canManageUsers = Boolean(
-    currentUser?.role === 'Admin' &&
-      (currentUser.permissions?.includes('ALL_MODULES') ||
-        currentUser.permissions?.includes('MANAGE_USERS'))
-  );
-  const canManageAdministrators = Boolean(
-    currentUser?.role === 'Admin' &&
-      (currentUser.permissions?.includes('ALL_MODULES') ||
-        currentUser.permissions?.includes('MANAGE_USERS'))
-  );
+  const canManageUsers = canAccessAdminModule(currentUser, 'users', 'manage');
+  const canManageAdministrators = isFullAccessAdmin(currentUser);
   const [role, setRole] = useState<DirectoryRole>(initialRole || 'Student');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -31,6 +32,11 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
   const [showPassword, setShowPassword] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [formError, setFormError] = useState('');
+  const [adminFullAccess, setAdminFullAccess] = useState(false);
+  const [adminModuleAccess, setAdminModuleAccess] = useState<AdminModuleAccess>({ overview: 'view' });
+  const [editAdminFullAccess, setEditAdminFullAccess] = useState(false);
+  const [editAdminModuleAccess, setEditAdminModuleAccess] = useState<AdminModuleAccess>({});
+  const [savingPermissions, setSavingPermissions] = useState(false);
   const [newAccount, setNewAccount] = useState({
     fullName: '',
     email: '',
@@ -39,8 +45,10 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
     password: '',
     confirmPassword: '',
     admissionNo: '',
-    classId: state.classes[0]?.id || '',
+    classId: '',
     sectionId: '',
+    dateOfBirth: '',
+    gender: '',
     guardianName: '',
     guardianPhone: '',
     employeeId: '',
@@ -52,9 +60,9 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
   useEffect(() => {
     if (initialRole) {
       setRole(initialRole);
-      setCreateOpen(true);
+      setCreateOpen(autoOpenCreate);
     }
-  }, [initialRole]);
+  }, [initialRole, autoOpenCreate]);
 
   const availableSections = state.sections.filter((section) => section.classId === newAccount.classId);
   const studentProfilesByUser = useMemo(
@@ -79,6 +87,33 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
     : selectedUser?.role === 'Teacher'
       ? teacherProfilesByUser.get(selectedUser.id)
       : undefined;
+
+  useEffect(() => {
+    if (selectedUser?.role !== 'Admin') return;
+    setEditAdminFullAccess(isFullAccessAdmin(selectedUser));
+    const access: AdminModuleAccess = {};
+    ADMIN_ACCESS_MODULES.forEach(({ id }) => {
+      const level = getAdminModuleAccessLevel(selectedUser, id);
+      if (level) access[id] = level;
+    });
+    setEditAdminModuleAccess(access);
+  }, [selectedUser]);
+
+  useEffect(() => {
+    if (role === 'Admin' && !canManageAdministrators) {
+      setRole('Student');
+      setPage(1);
+      setSelectedId('');
+    }
+  }, [role, canManageAdministrators]);
+
+  const canCreateRole = (targetRole: Role) =>
+    canManageUsers &&
+    (targetRole === 'Admin'
+      ? canManageAdministrators
+      : targetRole === 'Student'
+        ? canAccessAdminModule(currentUser, 'student-profiles', 'manage')
+        : canAccessAdminModule(currentUser, 'teachers', 'manage'));
 
   const matchingUsers = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
@@ -105,7 +140,11 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
   const pagedUsers = matchingUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const startCreate = (nextRole: Role) => {
-    if (nextRole === 'Admin' && !canManageAdministrators) return;
+    if (
+      (nextRole === 'Admin' && !canManageAdministrators) ||
+      (nextRole === 'Student' && !canAccessAdminModule(currentUser, 'student-profiles', 'manage')) ||
+      (nextRole === 'Teacher' && !canAccessAdminModule(currentUser, 'teachers', 'manage'))
+    ) return;
     setRole(nextRole);
     setFormError('');
     setCreateOpen(true);
@@ -130,6 +169,17 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
       setFormError('You do not have permission to create this account.');
       return;
     }
+    if (
+      (role === 'Student' && !canAccessAdminModule(currentUser, 'student-profiles', 'manage')) ||
+      (role === 'Teacher' && !canAccessAdminModule(currentUser, 'teachers', 'manage'))
+    ) {
+      setFormError('Manage access to the matching module is required to create this account.');
+      return;
+    }
+    if (role === 'Admin' && !adminFullAccess && Object.keys(adminModuleAccess).length === 0) {
+      setFormError('Select at least one module access level for the administrator account.');
+      return;
+    }
     if (!passwordIsValid(newAccount.password)) {
       setFormError(PASSWORD_REQUIREMENTS);
       return;
@@ -146,11 +196,15 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
       username: newAccount.username,
       phone: newAccount.phone,
       password: newAccount.password,
+      fullAccess: role === 'Admin' ? adminFullAccess : undefined,
+      moduleAccess: role === 'Admin' && !adminFullAccess ? adminModuleAccess : undefined,
       studentDetails: role === 'Student'
         ? {
             admissionNo: newAccount.admissionNo,
             classId: newAccount.classId,
             sectionId: newAccount.sectionId,
+            dateOfBirth: newAccount.dateOfBirth,
+            gender: newAccount.gender,
             guardianName: newAccount.guardianName,
             guardianPhone: newAccount.guardianPhone,
           }
@@ -170,13 +224,44 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
         password: '',
         confirmPassword: '',
         admissionNo: '',
+        classId: '',
+        sectionId: '',
+        dateOfBirth: '',
+        gender: '',
         guardianName: '',
         guardianPhone: '',
         employeeId: '',
         department: '',
       }));
       setRole(role);
+      setAdminFullAccess(false);
+      setAdminModuleAccess({ overview: 'view' });
     }
+  };
+
+  const saveAdminPermissions = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFormError('');
+    if (!selectedUser || selectedUser.role !== 'Admin' || !canManageAdministrators) {
+      setFormError('Only a full-access administrator can change administrator permissions.');
+      return;
+    }
+    if (selectedUser.id === currentUser?.id) {
+      setFormError('You cannot change your own administrator permissions.');
+      return;
+    }
+    if (!editAdminFullAccess && Object.keys(editAdminModuleAccess).length === 0) {
+      setFormError('Select at least one module access level.');
+      return;
+    }
+    setSavingPermissions(true);
+    const result = await mutate('UPDATE_ADMIN_PERMISSIONS', {
+      userId: selectedUser.id,
+      fullAccess: editAdminFullAccess,
+      moduleAccess: editAdminFullAccess ? undefined : editAdminModuleAccess,
+    }, 'Administrator Access Updated');
+    setSavingPermissions(false);
+    if (result.ok) setFormError('');
   };
 
   const submitPasswordReset = async (event: React.FormEvent) => {
@@ -219,6 +304,18 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
 
   const setField = (field: keyof typeof newAccount, value: string) =>
     setNewAccount((previous) => ({ ...previous, [field]: value }));
+  const setModuleAccessLevel = (
+    setter: React.Dispatch<React.SetStateAction<AdminModuleAccess>>,
+    module: AdminAccessModule,
+    level: string
+  ) => {
+    setter((previous) => {
+      const next = { ...previous };
+      if (level === 'view' || level === 'manage') next[module] = level;
+      else delete next[module];
+      return next;
+    });
+  };
 
   const inputClass =
     'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white';
@@ -232,7 +329,7 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
             Search accounts, review role-specific details, and manage access securely.
           </p>
         </div>
-        {canManageUsers && (
+        {canCreateRole(role) && (
           <button
             type="button"
             onClick={() => startCreate(role)}
@@ -245,13 +342,16 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
 
       {!canManageUsers && (
         <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          Your account can view this directory but does not have the Manage Users permission.
+          Your account can view this directory but does not have Manage access to User Accounts.
         </div>
       )}
 
       <div className="ui-panel overflow-hidden">
         <div className="flex gap-1 overflow-x-auto border-b border-slate-200 p-2 dark:border-slate-800">
-          {(['Student', 'Teacher', 'Admin'] as DirectoryRole[]).map((item) => (
+          {(canManageAdministrators
+            ? ['Student', 'Teacher', 'Admin'] as DirectoryRole[]
+            : ['Student', 'Teacher'] as DirectoryRole[]
+          ).map((item) => (
             <button
               key={item}
               type="button"
@@ -329,7 +429,7 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
                         ? [schoolClass?.name, section?.name].filter(Boolean).join(' · ') || 'Not assigned'
                         : role === 'Teacher'
                           ? teacher?.department || 'Not specified'
-                          : user.permissions?.includes('ALL_MODULES') ? 'Full access' : user.permissions?.join(', ') || 'Standard'}
+                          : getAdminAccessSummary(user)}
                     </td>
                     <td className="px-4 py-3"><StatusIndicator status={user.status} /></td>
                     <td className="relative px-4 py-3 text-right">
@@ -420,12 +520,58 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
                   <div><dt className="text-xs text-slate-500">Department</dt><dd className="mt-1">{userProfile.department}</dd></div>
                 </>
               )}
-              {selectedUser.role === 'Admin' && <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Permissions</dt><dd className="mt-1">{selectedUser.permissions?.join(', ') || 'Standard'}</dd></div>}
+              {selectedUser.role === 'Admin' && <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Module access</dt><dd className="mt-1">{getAdminAccessSummary(selectedUser)}</dd></div>}
             </dl>
 
             {formError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{formError}</p>}
 
             <div className="mt-6 space-y-4">
+              {selectedUser.role === 'Admin' && canManageAdministrators && selectedUser.id !== currentUser?.id && (
+                <form onSubmit={saveAdminPermissions} className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                  <div>
+                    <h3 className="font-semibold">Administrator module access</h3>
+                    <p className="mt-1 text-xs text-slate-500">Choose whether this account can view or manage each module. Saving closes its active sessions; the account must sign in again.</p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={editAdminFullAccess}
+                      onChange={(event) => {
+                        const fullAccess = event.target.checked;
+                        setEditAdminFullAccess(fullAccess);
+                        if (!fullAccess && isFullAccessAdmin(selectedUser)) {
+                          setEditAdminModuleAccess({ overview: 'view' });
+                        }
+                      }}
+                      className="mt-0.5 accent-[#1e5b48]"
+                    />
+                    <span>Full access to all modules</span>
+                  </label>
+                  {!editAdminFullAccess && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {ADMIN_ACCESS_MODULES.map(({ id, label }) => (
+                        <label key={id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-xs dark:border-slate-800">
+                          <span>{label}</span>
+                          <select
+                            aria-label={`${label} access level`}
+                            value={editAdminModuleAccess[id] || ''}
+                            onChange={(event) => setModuleAccessLevel(setEditAdminModuleAccess, id, event.target.value)}
+                            className={`${inputClass} w-28 py-1.5`}
+                          >
+                            <option value="">No access</option>
+                            <option value="view">View</option>
+                            <option value="manage">Manage</option>
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <button type="submit" disabled={savingPermissions} className="w-full rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">
+                    {savingPermissions ? 'Saving access…' : 'Save module access'}
+                  </button>
+                </form>
+              )}
+
               {canManageUsers && selectedUser.id !== currentUser?.id && (
                 <button type="button" onClick={() => updateStatus(selectedUser)} disabled={selectedUser.role === 'Admin' && !canManageAdministrators} className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800">
                   {selectedUser.status === 'Active' ? 'Deactivate account' : 'Activate account'}
@@ -487,6 +633,8 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
                   <label className="block text-sm font-medium">Admission number<input required value={newAccount.admissionNo} onChange={(event) => setField('admissionNo', event.target.value)} className={`${inputClass} mt-1`} /></label>
                   <label className="block text-sm font-medium">Class<select required value={newAccount.classId} onChange={(event) => { setField('classId', event.target.value); setField('sectionId', ''); }} className={`${inputClass} mt-1`}><option value="">Select class</option>{state.classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
                   <label className="block text-sm font-medium">Section<select required value={newAccount.sectionId} onChange={(event) => setField('sectionId', event.target.value)} className={`${inputClass} mt-1`}><option value="">Select section</option>{availableSections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                  <label className="block text-sm font-medium">Date of birth<input required type="date" value={newAccount.dateOfBirth} onChange={(event) => setField('dateOfBirth', event.target.value)} className={`${inputClass} mt-1`} /></label>
+                  <label className="block text-sm font-medium">Gender<select required value={newAccount.gender} onChange={(event) => setField('gender', event.target.value)} className={`${inputClass} mt-1`}><option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></label>
                   <label className="block text-sm font-medium">Guardian name<input required value={newAccount.guardianName} onChange={(event) => setField('guardianName', event.target.value)} className={`${inputClass} mt-1`} /></label>
                   <label className="block text-sm font-medium sm:col-span-2">Guardian phone<input required value={newAccount.guardianPhone} onChange={(event) => setField('guardianPhone', event.target.value)} className={`${inputClass} mt-1`} /></label>
                 </>
@@ -497,6 +645,37 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
                   <label className="block text-sm font-medium">Department<input required value={newAccount.department} onChange={(event) => setField('department', event.target.value)} className={`${inputClass} mt-1`} /></label>
                 </>
               )}
+              {role === 'Admin' && (
+                <div className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:col-span-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">Administrator module access</h3>
+                    <p className="mt-1 text-xs text-slate-500">Grant only the modules this administrator needs.</p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm font-medium">
+                    <input type="checkbox" checked={adminFullAccess} onChange={(event) => setAdminFullAccess(event.target.checked)} className="mt-0.5 accent-[#1e5b48]" />
+                    <span>Full access to all modules</span>
+                  </label>
+                  {!adminFullAccess && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {ADMIN_ACCESS_MODULES.map(({ id, label }) => (
+                        <label key={id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-xs dark:border-slate-800">
+                          <span>{label}</span>
+                          <select
+                            aria-label={`${label} access level`}
+                            value={adminModuleAccess[id] || ''}
+                            onChange={(event) => setModuleAccessLevel(setAdminModuleAccess, id, event.target.value)}
+                            className={`${inputClass} w-28 py-1.5`}
+                          >
+                            <option value="">No access</option>
+                            <option value="view">View</option>
+                            <option value="manage">Manage</option>
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <label className="block text-sm font-medium">Initial password
                 <span className="relative mt-1 block">
                   <input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={newAccount.password} onChange={(event) => setField('password', event.target.value)} className={`${inputClass} pr-10`} />
@@ -505,11 +684,11 @@ export const UserAccountManagement: React.FC<{ initialRole?: Role }> = ({ initia
               </label>
               <label className="block text-sm font-medium">Confirm password<input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={newAccount.confirmPassword} onChange={(event) => setField('confirmPassword', event.target.value)} className={`${inputClass} mt-1`} /></label>
             </div>
-            <p className="text-xs text-slate-500">{PASSWORD_REQUIREMENTS}{role === 'Admin' && ' New administrators receive standard report-view access only.'}</p>
+            <p className="text-xs text-slate-500">{PASSWORD_REQUIREMENTS}{role === 'Admin' && ' You can adjust this administrator’s access later from account details.'}</p>
             {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{formError}</p>}
             <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
               <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700">Cancel</button>
-              <button type="submit" disabled={!canManageUsers || (role === 'Admin' && !canManageAdministrators)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">Create account</button>
+              <button type="submit" disabled={!canCreateRole(role)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">Create account</button>
             </div>
           </form>
         </div>

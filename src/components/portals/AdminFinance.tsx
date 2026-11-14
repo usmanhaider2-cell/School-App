@@ -3,6 +3,7 @@ import { ArrowLeft, Download, FileText, Plus, Search, Wallet } from 'lucide-reac
 import { useERP } from '../../context/ERPContext.tsx';
 import { calculateChallanSummary, PaymentRecord } from '../../types/erp.ts';
 import { PrintableChallanModal, StatusIndicator } from '../ui/PrintDocuments.tsx';
+import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
 
 type FinanceSection =
   | 'overview'
@@ -27,11 +28,10 @@ const panel =
   'rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
 const field =
   'min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white';
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => getPakistanDate();
 const newRequestKey = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-const formatMoney = (amount: number, currency: string) =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
+const formatMoney = (amount: number, _currency: string) => formatPKR(amount);
 
 export const AdminFinance: React.FC = () => {
   const { state, currentUser, mutate, exportCSV, isMutating } = useERP();
@@ -70,14 +70,14 @@ export const AdminFinance: React.FC = () => {
   const [challanDiscount, setChallanDiscount] = useState(0);
   const [challanDiscountReason, setChallanDiscountReason] = useState('');
   const [printChallanId, setPrintChallanId] = useState<string | null>(null);
-  const [fineStudentId, setFineStudentId] = useState(state.studentProfiles[0]?.userId || '');
+  const [fineStudentId, setFineStudentId] = useState('');
   const [fineReason, setFineReason] = useState('');
-  const [fineAmount, setFineAmount] = useState(25);
+  const [fineAmount, setFineAmount] = useState(0);
   const [fineDueDate, setFineDueDate] = useState(today());
   const [handoverAmounts, setHandoverAmounts] = useState<Record<string, string>>({});
   const [handoverNotes, setHandoverNotes] = useState<Record<string, string>>({});
 
-  const currency = state.schoolSettings.currency || 'USD';
+  const currency = state.schoolSettings.currency || 'PKR';
   const challanSummary = (challan: (typeof state.feeChallans)[number]) =>
     calculateChallanSummary(challan, state.payments, state.fines);
   const students = useMemo(
@@ -403,7 +403,7 @@ export const AdminFinance: React.FC = () => {
       {section === 'fines' && (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
           <section className={`${panel} overflow-x-auto`}><table className="w-full min-w-[660px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-slate-800/60"><tr><th className="px-4 py-3">Student</th><th className="px-4 py-3">Reason · category</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{state.fines.map((fine) => <tr key={fine.id}><td className="px-4 py-3 font-semibold">{students.find((item) => item.profile.userId === fine.studentId)?.user?.fullName}</td><td className="px-4 py-3">{fine.reason}<span className="mt-0.5 block text-slate-500">{fine.category}</span></td><td className="px-4 py-3 text-right font-mono">{formatMoney(fine.amount, currency)}</td><td className="px-4 py-3">{fine.status}</td><td className="px-4 py-3">{fine.status === 'Unpaid' && <button type="button" onClick={() => mutate('WAIVE_FINE', { fineId: fine.id, waivedReason: 'Authorized administrative waiver.' }, 'Fine Waived with Audit Trail')} className="font-semibold text-amber-700 hover:underline">Waive fine</button>}</td></tr>)}</tbody></table></section>
-          <form className={`${panel} space-y-3 p-4`} onSubmit={async (event) => { event.preventDefault(); const result = await mutate('CREATE_FINE', { studentId: fineStudentId, category: 'Late Fee', amount: fineAmount, reason: fineReason, dueDate: fineDueDate }, 'Student Fine Issued'); if (result.ok) setFineReason(''); }}><h3 className="text-sm font-bold text-slate-900 dark:text-white">Issue a fine</h3><label className="grid gap-1 text-xs">Student<select className={field} value={fineStudentId} onChange={(event) => setFineStudentId(event.target.value)}>{students.map(({ profile, user }) => <option key={profile.userId} value={profile.userId}>{user?.fullName} · {profile.admissionNo}</option>)}</select></label><label className="grid gap-1 text-xs">Amount<input className={field} type="number" min="0.01" step="0.01" value={fineAmount} onChange={(event) => setFineAmount(Number(event.target.value))} required /></label><label className="grid gap-1 text-xs">Due date<input className={field} type="date" value={fineDueDate} onChange={(event) => setFineDueDate(event.target.value)} required /></label><label className="grid gap-1 text-xs">Reason<input className={field} value={fineReason} onChange={(event) => setFineReason(event.target.value)} required /></label><button className="min-h-10 w-full rounded-lg bg-[#1e5b48] text-xs font-semibold text-white">Issue fine</button></form>
+          <form className={`${panel} space-y-3 p-4`} onSubmit={async (event) => { event.preventDefault(); const result = await mutate('CREATE_FINE', { studentId: fineStudentId, category: 'Late Fee', amount: fineAmount, reason: fineReason, dueDate: fineDueDate }, 'Student Fine Issued'); if (result.ok) setFineReason(''); }}><h3 className="text-sm font-bold text-slate-900 dark:text-white">Issue a fine</h3><label className="grid gap-1 text-xs">Student<select className={field} value={fineStudentId} onChange={(event) => setFineStudentId(event.target.value)} required><option value="">Select a student</option>{students.map(({ profile, user }) => <option key={profile.userId} value={profile.userId}>{user?.fullName} · {profile.admissionNo}</option>)}</select></label>{!students.length && <p className="text-xs text-slate-500">No students registered yet. Add a student before issuing a fine.</p>}<label className="grid gap-1 text-xs">Amount<input className={field} type="number" min="0.01" step="0.01" value={fineAmount || ''} onChange={(event) => setFineAmount(Number(event.target.value))} required /></label><label className="grid gap-1 text-xs">Due date<input className={field} type="date" value={fineDueDate} onChange={(event) => setFineDueDate(event.target.value)} required /></label><label className="grid gap-1 text-xs">Reason<input className={field} value={fineReason} onChange={(event) => setFineReason(event.target.value)} required /></label><button disabled={!fineStudentId || fineAmount <= 0 || !fineReason.trim() || !students.length || isMutating} className="min-h-10 w-full rounded-lg bg-[#1e5b48] text-xs font-semibold text-white disabled:opacity-50">Issue fine</button></form>
         </div>
       )}
 

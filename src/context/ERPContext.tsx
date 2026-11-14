@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { ERPDatabaseState, User } from '../types/erp.ts';
-import { INITIAL_ERP_STATE } from '../data/seedData.ts';
+import { ERPDatabaseState, Role, User } from '../types/erp.ts';
+import { createEmptyERPState } from '../data/emptyState.ts';
 
 export interface ToastMessage {
   id: string;
@@ -11,6 +11,7 @@ export interface ToastMessage {
 
 interface ERPContextValue {
   currentUser: User | null;
+  demoMode: boolean;
   state: ERPDatabaseState;
   isLoading: boolean;
   isMutating: boolean;
@@ -20,7 +21,7 @@ interface ERPContextValue {
   toasts: ToastMessage[];
   addToast: (title: string, message: string, type?: ToastMessage['type']) => void;
   removeToast: (id: string) => void;
-  login: (identifier: string, password: string, rememberMe?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  login: (identifier: string, password: string, rememberMe: boolean, requestedRole: Role) => Promise<{ ok: boolean; error?: string }>;
   register: (fullName: string, email: string, username: string, password: string, confirmPassword: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; demoResetToken?: string; error?: string }>;
@@ -36,56 +37,10 @@ const ERPContext = createContext<ERPContextValue | undefined>(undefined);
 const TOKEN_STORAGE_KEY = 'nsa_erp_session_token';
 const THEME_STORAGE_KEY = 'aurevia_theme';
 
-function withSchoolBranding(state: ERPDatabaseState): ERPDatabaseState {
-  const schoolSettings = { ...state.schoolSettings };
-  if (
-    ['Aurevia Education', 'Northstar Academy', 'Northstar'].includes(schoolSettings.name)
-  ) {
-    schoolSettings.name = INITIAL_ERP_STATE.schoolSettings.name;
-  }
-  if (
-    ['Clarity, Scholarship, Institutional Excellence', 'Clarity, Character, and Academic Excellence'].includes(
-      schoolSettings.motto
-    )
-  ) {
-    schoolSettings.motto = INITIAL_ERP_STATE.schoolSettings.motto;
-  }
-  if (
-    ['450 Lexington Collegiate Ave, New York, NY 10017', 'New York, NY'].includes(
-      schoolSettings.address
-    )
-  ) {
-    schoolSettings.address = INITIAL_ERP_STATE.schoolSettings.address;
-  }
-  if (schoolSettings.timezone === 'America/New_York') {
-    schoolSettings.timezone = INITIAL_ERP_STATE.schoolSettings.timezone;
-  }
-  if (schoolSettings.email === 'registrar@aurevia.edu') schoolSettings.email = '';
-  if (schoolSettings.phone === '+1 (212) 555-0194') schoolSettings.phone = '';
-  if (schoolSettings.bankName === 'First Metropolitan Institutional Bank') {
-    schoolSettings.bankName = '';
-  }
-  if (schoolSettings.bankAccountTitle === 'Aurevia Education Tuition & Endowment Trust') {
-    schoolSettings.bankAccountTitle = '';
-  }
-  if (schoolSettings.bankAccountNo === 'US89-FMIB-0049-8821-9012') {
-    schoolSettings.bankAccountNo = '';
-  }
-
-  const feeChallans = state.feeChallans.map((challan) =>
-    challan.paymentInstructions.includes('First Metropolitan Institutional Bank')
-      ? {
-          ...challan,
-          paymentInstructions: 'Please contact the school office for verified payment instructions.',
-        }
-      : challan
-  );
-  return { ...state, schoolSettings, feeChallans };
-}
-
 export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [state, setState] = useState<ERPDatabaseState>(INITIAL_ERP_STATE);
+  const [demoMode, setDemoMode] = useState(false);
+  const [state, setState] = useState<ERPDatabaseState>(createEmptyERPState);
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_STORAGE_KEY));
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isMutating, setIsMutating] = useState<boolean>(false);
@@ -137,7 +92,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok) {
           const data = await res.json();
           setCurrentUser(data.user);
-          setState(withSchoolBranding(data.state));
+          setState(data.state);
+          setDemoMode(data.demo === true);
           setToken(savedToken);
         } else {
           const errData = await res.json().catch(() => ({}));
@@ -157,21 +113,46 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     verifySession();
   }, []);
 
-  const login = async (identifier: string, password: string, rememberMe = false) => {
+  const login = async (
+    identifier: string,
+    password: string,
+    rememberMe: boolean,
+    requestedRole: Role
+  ) => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password, rememberMe }),
+        body: JSON.stringify({ identifier, password, rememberMe, requestedRole }),
       });
       const data = await res.json();
       if (!res.ok) {
         return { ok: false, error: data.error || 'Authentication failed.' };
       }
+      if (data.user?.role !== requestedRole) {
+        if (data.token) {
+          try {
+            const logoutResponse = await fetch('/api/auth/logout', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${data.token}` },
+            });
+            if (!logoutResponse.ok) {
+              console.error('Could not close the session after a portal mismatch.');
+            }
+          } catch (logoutError) {
+            console.error('Could not close the session after a portal mismatch:', logoutError);
+          }
+        }
+        return {
+          ok: false,
+          error: `These credentials belong to the ${data.user?.role || 'unknown'} module. Select that module or use credentials for the selected module.`,
+        };
+      }
       sessionStorage.setItem(TOKEN_STORAGE_KEY, data.token);
       setToken(data.token);
       setCurrentUser(data.user);
-      setState(withSchoolBranding(data.state));
+      setState(data.state);
+      setDemoMode(data.demo === true);
       setSessionExpired(false);
       addToast('Signed In', `Welcome back, ${data.user.fullName} (${data.user.role} Portal).`, 'success');
       return { ok: true };
@@ -217,6 +198,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setCurrentUser(null);
+    setDemoMode(false);
+    setState(createEmptyERPState());
     addToast('Signed Out', 'Your institutional session has been closed securely.', 'info');
   };
 
@@ -301,13 +284,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast('Operation Failed', data.error || 'Could not complete request.', 'error');
         return { ok: false, error: data.error || 'Operation failed.' };
       }
-      setState(withSchoolBranding(data.state));
+      setState(data.state);
       // Sync currentUser if updated
       if (currentUser) {
         const updatedMe = data.state.users.find((u: User) => u.id === currentUser.id);
         if (updatedMe) setCurrentUser(updatedMe);
       }
-      addToast(successTitle, 'Database updated and synchronized.', 'success');
+      addToast(
+        successTitle,
+        demoMode
+          ? 'Saved for this demo session. Changes reset when the demo server restarts.'
+          : 'Changes were saved and synchronized.',
+        'success'
+      );
       return { ok: true };
     } catch (err: any) {
       setIsMutating(false);
@@ -348,6 +337,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <ERPContext.Provider
       value={{
         currentUser,
+        demoMode,
         state,
         isLoading,
         isMutating,

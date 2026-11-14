@@ -4,20 +4,28 @@ import { createServer as createViteServer } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { INITIAL_ERP_STATE } from './src/data/seedData.ts';
+import { createEmptyERPState } from './src/data/emptyState.ts';
+import { formatPKR, getPakistanDate } from './src/utils/localization.ts';
 import {
+  AdminAccessModule,
+  AdminModuleAccess,
   ERPDatabaseState,
   User,
   Role,
   calculateChallanSummary,
   calculateGrade,
+  calculateAttendanceStats,
   AttendanceStatus,
 } from './src/types/erp.ts';
+import {
+  canAccessAdminModule,
+  isFullAccessAdmin,
+  normalizeAdminModuleAccess,
+} from './src/utils/adminPermissions.ts';
 
 const DEMO_MODE = process.argv.includes('--demo');
 const PORT = DEMO_MODE ? 3002 : 3001;
 const HOST = DEMO_MODE ? '127.0.0.1' : '0.0.0.0';
-const DEMO_PASSWORD = 'Northstar@2026';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'northstar_erp_db.json');
 const ADDITIONAL_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
@@ -46,6 +54,12 @@ interface PersistedStorage {
 
 const activeSessions = new Map<string, SessionRecord>();
 
+function revokeSessionsForUser(userId: string): void {
+  for (const [token, session] of activeSessions) {
+    if (session.userId === userId) activeSessions.delete(token);
+  }
+}
+
 function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString('hex');
 }
@@ -60,9 +74,88 @@ function createCredential(userId: string, plainPassword: string): CredentialReco
 }
 
 function hasUserManagementPermission(user: User): boolean {
-  return user.role === 'Admin' &&
-    (user.permissions?.includes('ALL_MODULES') === true ||
-      user.permissions?.includes('MANAGE_USERS') === true);
+  return canAccessAdminModule(user, 'users', 'manage');
+}
+
+interface AdminMutationRequirement {
+  module: AdminAccessModule;
+  level: 'view' | 'manage';
+}
+
+function getAdminMutationRequirements(
+  action: unknown,
+  payload: Record<string, unknown> | undefined
+): AdminMutationRequirement[] | null {
+  switch (action) {
+    case 'CREATE_USER':
+      if (payload?.role === 'Student') {
+        return [
+          { module: 'users', level: 'manage' },
+          { module: 'student-profiles', level: 'manage' },
+        ];
+      }
+      if (payload?.role === 'Teacher') {
+        return [
+          { module: 'users', level: 'manage' },
+          { module: 'teachers', level: 'manage' },
+        ];
+      }
+      return null;
+    case 'UPDATE_USER_STATUS':
+      return [];
+    case 'ADMIN_RESET_USER_PASSWORD':
+      return [{ module: 'users', level: 'manage' }];
+    case 'UPDATE_STUDENT_PROFILE':
+      return [{ module: 'student-profiles', level: 'manage' }];
+    case 'UPDATE_TEACHER_PROFILE':
+      return [{ module: 'teachers', level: 'manage' }];
+    case 'TRANSFER_STUDENT':
+      return [
+        { module: 'student-profiles', level: 'manage' },
+        { module: 'academics', level: 'manage' },
+      ];
+    case 'CREATE_CLASS':
+    case 'CREATE_SECTION':
+    case 'CREATE_SUBJECT':
+    case 'ASSIGN_TEACHER':
+      return [{ module: 'academics', level: 'manage' }];
+    case 'SAVE_ATTENDANCE_BATCH':
+      return [{ module: 'attendance', level: 'manage' }];
+    case 'CREATE_ASSESSMENT':
+    case 'ADD_STUDENT_EVALUATION':
+      return [{ module: 'exams', level: 'manage' }];
+    case 'CREATE_ANNOUNCEMENT':
+      return [{ module: 'announcements', level: 'manage' }];
+    case 'MARK_ANNOUNCEMENT_READ':
+      return [{ module: 'announcements', level: 'view' }];
+    case 'MARK_NOTIFICATIONS_READ':
+      return [{ module: 'notifications', level: 'view' }];
+    case 'UPDATE_SCHOOL_SETTINGS':
+      return [{ module: 'school-settings', level: 'manage' }];
+    default:
+      return null;
+  }
+}
+
+function getAdminDashboardSummary(): NonNullable<ERPDatabaseState['adminDashboardSummary']> {
+  const today = getPakistanDate();
+  const attendanceToday = dbStorage.erp.attendanceRecords.filter((record) => record.date === today);
+  const attendanceStats = calculateAttendanceStats(
+    attendanceToday,
+    dbStorage.erp.schoolSettings.approvedLeaveCountsAsPresent
+  );
+  return {
+    totalStudents: dbStorage.erp.studentProfiles.length,
+    totalTeachers: dbStorage.erp.teacherProfiles.length,
+    totalClasses: dbStorage.erp.classes.length,
+    totalSections: dbStorage.erp.sections.length,
+    attendanceToday: {
+      percentage: attendanceStats.percentage,
+      present: attendanceStats.present,
+      absent: attendanceStats.absent,
+      total: attendanceToday.length,
+    },
+  };
 }
 
 function passwordMeetsRequirements(password: string): boolean {
@@ -80,99 +173,31 @@ function loadDatabase(): PersistedStorage {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as PersistedStorage;
-      if (parsed && parsed.erp && parsed.credentials) {
-        const settings = parsed.erp.schoolSettings;
-        let brandingUpdated = false;
-        if (
-          settings.name === 'Northstar Academy' ||
-          settings.name === 'Aurevia Education' ||
-          settings.name === 'Northstar'
-        ) {
-          settings.name = INITIAL_ERP_STATE.schoolSettings.name;
-          brandingUpdated = true;
-        }
-        if (
-          settings.motto === 'Clarity, Scholarship, Institutional Excellence' ||
-          settings.motto === 'Clarity, Character, and Academic Excellence'
-        ) {
-          settings.motto = INITIAL_ERP_STATE.schoolSettings.motto;
-          brandingUpdated = true;
-        }
-        if (
-          settings.address === '450 Lexington Collegiate Ave, New York, NY 10017' ||
-          settings.address === 'New York, NY'
-        ) {
-          settings.address = INITIAL_ERP_STATE.schoolSettings.address;
-          brandingUpdated = true;
-        }
-        if (settings.timezone === 'America/New_York') {
-          settings.timezone = INITIAL_ERP_STATE.schoolSettings.timezone;
-          brandingUpdated = true;
-        }
-        if (settings.email === 'registrar@aurevia.edu') {
-          settings.email = '';
-          brandingUpdated = true;
-        }
-        if (settings.phone === '+1 (212) 555-0194') {
-          settings.phone = '';
-          brandingUpdated = true;
-        }
-        if (settings.bankName === 'First Metropolitan Institutional Bank') {
-          settings.bankName = '';
-          brandingUpdated = true;
-        }
-        if (settings.bankAccountTitle === 'Aurevia Education Tuition & Endowment Trust') {
-          settings.bankAccountTitle = '';
-          brandingUpdated = true;
-        }
-        if (settings.bankAccountNo === 'US89-FMIB-0049-8821-9012') {
-          settings.bankAccountNo = '';
-          brandingUpdated = true;
-        }
-        (parsed.erp.feeChallans || []).forEach((challan) => {
-          if (challan.paymentInstructions.includes('First Metropolitan Institutional Bank')) {
-            challan.paymentInstructions =
-              'Please contact the school office for verified payment instructions.';
-            brandingUpdated = true;
-          }
-        });
-        if (brandingUpdated) {
-          fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
-        }
-        return parsed;
+      if (!parsed || !parsed.erp || !parsed.credentials) {
+        throw new Error('Persisted database is missing required data.');
       }
+      return parsed;
     } catch (e) {
-      console.error('Failed to parse persisted DB file, re-seeding:', e);
+      console.error('Failed to load persisted database; refusing to overwrite it.', e);
+      throw e;
     }
   }
 
-  const credentials: Record<string, CredentialRecord> = {};
-  for (const user of INITIAL_ERP_STATE.users) {
-    credentials[user.id] = createCredential(user.id, 'Northstar@2026');
-  }
-
   const initialStorage: PersistedStorage = {
-    erp: structuredClone(INITIAL_ERP_STATE),
-    credentials,
+    erp: createEmptyERPState(),
+    credentials: {},
   };
   fs.writeFileSync(DB_FILE, JSON.stringify(initialStorage, null, 2), 'utf-8');
   return initialStorage;
 }
 
-const dbStorage: PersistedStorage = DEMO_MODE
-  ? {
-    erp: structuredClone(INITIAL_ERP_STATE),
-    credentials: Object.fromEntries(
-      INITIAL_ERP_STATE.users.map((user) => [user.id, createCredential(user.id, DEMO_PASSWORD)])
-    ),
-  }
-  : loadDatabase();
+const dbStorage: PersistedStorage = loadDatabase();
 dbStorage.erp.cashHandovers ||= [];
 dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
-const seededAdmin = dbStorage.erp.users.find((user) => user.id === 'usr-admin-1');
-if (!DEMO_MODE && seededAdmin && ADDITIONAL_ADMIN_EMAIL && ADDITIONAL_ADMIN_PASSWORD) {
+const adminAccount = dbStorage.erp.users.find((user) => user.id === 'usr-admin-1');
+if (!DEMO_MODE && adminAccount && ADDITIONAL_ADMIN_EMAIL && ADDITIONAL_ADMIN_PASSWORD) {
   dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY] = createCredential(
-    seededAdmin.id,
+    adminAccount.id,
     ADDITIONAL_ADMIN_PASSWORD
   );
   saveDatabase();
@@ -207,6 +232,15 @@ function addAuditLog(actor: User, action: string, moduleName: string, targetRef:
  */
 function getScopedStateForUser(user: User): ERPDatabaseState {
   const erp = dbStorage.erp;
+  const redactUserContact = (directoryUser: User): User => ({
+    ...directoryUser,
+    email: '',
+    username: '',
+    phone: '',
+    lastLoginAt: null,
+    permissions: undefined,
+    moduleAccess: undefined,
+  });
 
   // Synchronize challan statuses dynamically from transactions
   const syncedChallans = erp.feeChallans.map((c) => {
@@ -214,11 +248,123 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
     return { ...c, status: summary.computedStatus };
   });
 
-  if (user.role === 'Admin') {
+  if (user.role === 'Admin' && isFullAccessAdmin(user)) {
     return {
       ...erp,
       feeChallans: syncedChallans,
+      adminDashboardSummary: getAdminDashboardSummary(),
     };
+  }
+
+  if (user.role === 'Admin') {
+    const canView = (module: AdminAccessModule) => canAccessAdminModule(user, module);
+    const canManageUsers = canView('users');
+    const canViewStudents = canView('student-profiles');
+    const canViewTeachers = canView('teachers');
+    const canViewAcademics = canView('academics');
+    const canViewAttendance = canView('attendance');
+    const canViewExams = canView('exams');
+    const canViewAnnouncements = canView('announcements');
+    const canViewNotifications = canView('notifications');
+    const canViewOverview = canView('overview');
+
+    const studentProfiles = canViewStudents
+      ? erp.studentProfiles
+      : canManageUsers || canViewAttendance || canViewExams
+        ? erp.studentProfiles.map((profile) => ({
+            ...profile,
+            dateOfBirth: '',
+            gender: 'Other' as const,
+            bloodGroup: '',
+            address: '',
+            guardianName: '',
+            guardianRelation: '',
+            guardianPhone: '',
+            guardianEmail: '',
+            guardianOccupation: '',
+            medicalNotes: '',
+          }))
+        : [];
+    const studentIds = new Set(studentProfiles.map((profile) => profile.userId));
+    const teacherIds = new Set(erp.teacherProfiles.map((profile) => profile.userId));
+    const assignedTeacherIds = new Set([
+      ...erp.teacherAssignments.map((assignment) => assignment.teacherId),
+      ...erp.sections.map((section) => section.classTeacherId).filter(Boolean),
+    ]);
+    const visibleUsers = new Map<string, User>();
+    visibleUsers.set(user.id, user);
+    if (canManageUsers) {
+      erp.users
+        .filter((directoryUser) => directoryUser.role !== 'Admin')
+        .forEach((directoryUser) => visibleUsers.set(directoryUser.id, directoryUser));
+    }
+    if (canViewStudents || canViewAttendance || canViewExams || canManageUsers) {
+      erp.users
+        .filter((directoryUser) => studentIds.has(directoryUser.id))
+        .forEach((directoryUser) => visibleUsers.set(directoryUser.id, directoryUser));
+    }
+    if (canViewTeachers || canViewAcademics) {
+      erp.users
+        .filter((directoryUser) =>
+          directoryUser.role === 'Teacher' &&
+          (canViewTeachers || assignedTeacherIds.has(directoryUser.id))
+        )
+        .forEach((directoryUser) => visibleUsers.set(directoryUser.id, directoryUser));
+    }
+    const allowedUsers = Array.from(visibleUsers.values()).map((directoryUser) => {
+      if (directoryUser.id === user.id) return directoryUser;
+      if (canManageUsers || (canViewStudents && directoryUser.role === 'Student') ||
+        (canViewTeachers && directoryUser.role === 'Teacher')) {
+        return { ...directoryUser, permissions: undefined, moduleAccess: undefined };
+      }
+      return redactUserContact(directoryUser);
+    });
+    const canViewClasses = canViewAcademics || canViewAttendance || canViewExams ||
+      canViewStudents || canManageUsers || canViewAnnouncements;
+    const safeSchoolSettings = canView('school-settings')
+      ? erp.schoolSettings
+      : {
+          ...erp.schoolSettings,
+          bankName: '',
+          bankAccountTitle: '',
+          bankAccountNo: '',
+        };
+    const adminState: ERPDatabaseState = {
+      ...erp,
+      schoolSettings: safeSchoolSettings,
+      academicYears: canViewAcademics || canViewExams ? erp.academicYears : [],
+      academicTerms: canViewAcademics || canViewExams ? erp.academicTerms : [],
+      users: allowedUsers,
+      studentProfiles,
+      teacherProfiles: canViewTeachers || canViewAcademics ? erp.teacherProfiles : [],
+      classes: canViewClasses ? erp.classes : [],
+      sections: canViewClasses ? erp.sections : [],
+      subjects: canViewAcademics || canViewExams ? erp.subjects : [],
+      teacherAssignments: canViewAcademics ? erp.teacherAssignments : [],
+      enrollmentHistory: canViewStudents
+        ? erp.enrollmentHistory.filter((record) => studentIds.has(record.studentId))
+        : [],
+      attendanceRecords: canViewAttendance ? erp.attendanceRecords : [],
+      attendanceAmendments: canViewAttendance ? erp.attendanceAmendments : [],
+      assessments: canViewExams ? erp.assessments : [],
+      studentMarks: canViewExams ? erp.studentMarks : [],
+      studentEvaluations: canViewExams ? erp.studentEvaluations : [],
+      feeStructures: [],
+      feeChallans: [],
+      payments: [],
+      cashHandovers: [],
+      fines: [],
+      feedbackSubmissions: [],
+      announcements: canViewAnnouncements ? erp.announcements : [],
+      notifications: canViewNotifications
+        ? erp.notifications.filter((notification) => notification.userId === user.id)
+        : [],
+      auditLogs: canView('security')
+        ? erp.auditLogs.filter((entry) => entry.actorId === user.id)
+        : [],
+      adminDashboardSummary: canViewOverview ? getAdminDashboardSummary() : undefined,
+    };
+    return adminState;
   }
 
   if (user.role === 'Teacher') {
@@ -233,14 +379,12 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
       ...erp.sections.filter((s) => assignedSectionIds.has(s.id)).map((s) => s.classId),
     ]);
 
-    const allowedStudentProfiles = erp.studentProfiles.filter(
-      (sp) => assignedSectionIds.has(sp.sectionId) || assignedClassIds.has(sp.classId)
-    );
+    const allowedStudentProfiles = erp.studentProfiles.filter((sp) => assignedSectionIds.has(sp.sectionId));
     const allowedStudentIds = new Set(allowedStudentProfiles.map((sp) => sp.userId));
 
-    const allowedUsers = erp.users.filter(
-      (u) => u.id === user.id || u.role === 'Teacher' || u.role === 'Admin' || allowedStudentIds.has(u.id)
-    );
+    const allowedUsers = erp.users
+      .filter((directoryUser) => directoryUser.id === user.id || allowedStudentIds.has(directoryUser.id))
+      .map((directoryUser) => directoryUser.id === user.id ? directoryUser : redactUserContact(directoryUser));
 
     const allowedFeedback = erp.feedbackSubmissions.filter(
       (fb) =>
@@ -263,16 +407,14 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
       users: allowedUsers,
       studentProfiles: allowedStudentProfiles,
       teacherProfiles: erp.teacherProfiles.filter((tp) => tp.userId === user.id),
-      classes: erp.classes,
-      sections: erp.sections,
+      classes: erp.classes.filter((schoolClass) => assignedClassIds.has(schoolClass.id)),
+      sections: erp.sections.filter((section) => assignedSectionIds.has(section.id)),
       subjects: erp.subjects,
-      teacherAssignments: erp.teacherAssignments,
+      teacherAssignments: myAssignments,
       enrollmentHistory: erp.enrollmentHistory.filter((eh) => allowedStudentIds.has(eh.studentId)),
       attendanceRecords: erp.attendanceRecords.filter((ar) => assignedSectionIds.has(ar.sectionId)),
       attendanceAmendments: erp.attendanceAmendments.filter((am) => allowedStudentIds.has(am.studentId)),
-      assessments: erp.assessments.filter(
-        (as) => assignedSectionIds.has(as.sectionId) || as.createdBy === user.id
-      ),
+      assessments: erp.assessments.filter((as) => assignedSectionIds.has(as.sectionId)),
       studentMarks: erp.studentMarks.filter((mk) => allowedStudentIds.has(mk.studentId)),
       studentEvaluations: erp.studentEvaluations.filter((ev) => allowedStudentIds.has(ev.studentId)),
       feeStructures: [],
@@ -311,20 +453,27 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
       .filter((as) => as.workflowStatus === 'Approved' || as.workflowStatus === 'Locked')
       .map((as) => as.id)
   );
+  const studentAssignments = erp.teacherAssignments.filter(
+    (assignment) => assignment.classId === myClassId && assignment.sectionId === mySectionId
+  );
+  const studentTeacherIds = new Set(studentAssignments.map((assignment) => assignment.teacherId));
+  const studentTeachers = erp.users
+    .filter((directoryUser) => studentTeacherIds.has(directoryUser.id))
+    .map(redactUserContact);
 
   return {
     schoolSettings: erp.schoolSettings,
     academicYears: erp.academicYears,
     academicTerms: erp.academicTerms,
-    users: erp.users.filter((u) => u.id === user.id || u.role === 'Teacher' || u.role === 'Admin'),
+    users: [user, ...studentTeachers],
     studentProfiles: myProfile ? [myProfile] : [],
     teacherProfiles: [],
     classes: erp.classes.filter((c) => c.id === myClassId),
     sections: erp.sections.filter((s) => s.id === mySectionId),
-    subjects: erp.subjects,
-    teacherAssignments: erp.teacherAssignments.filter(
-      (ta) => ta.classId === myClassId && ta.sectionId === mySectionId
+    subjects: erp.subjects.filter((subject) =>
+      studentAssignments.some((assignment) => assignment.subjectId === subject.id)
     ),
+    teacherAssignments: studentAssignments,
     enrollmentHistory: erp.enrollmentHistory.filter((eh) => eh.studentId === user.id),
     attendanceRecords: erp.attendanceRecords.filter((ar) => ar.studentId === user.id),
     attendanceAmendments: erp.attendanceAmendments.filter((am) => am.studentId === user.id),
@@ -467,9 +616,12 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { identifier, password, rememberMe } = req.body || {};
+    const { identifier, password, rememberMe, requestedRole } = req.body || {};
     if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email/Username and password are required.' });
+    }
+    if (requestedRole !== undefined && !['Admin', 'Teacher', 'Student'].includes(requestedRole)) {
+      return res.status(400).json({ error: 'Select a valid portal module.' });
     }
     const cleanId = String(identifier).trim().toLowerCase();
     const normalizedId = cleanId.replace(/@(student\.)?aurevia\.edu$/, '@$1northstar.edu');
@@ -500,6 +652,9 @@ async function startServer() {
     if (computedHash !== cred.passwordHash) {
       return res.status(401).json({ error: 'Invalid credentials. Please verify your email/username and password.' });
     }
+    if (requestedRole && user.role !== requestedRole) {
+      return res.status(403).json({ error: `These credentials do not belong to the ${requestedRole} module.` });
+    }
 
     user.lastLoginAt = new Date().toISOString();
     saveDatabase();
@@ -517,6 +672,7 @@ async function startServer() {
       token,
       user,
       state: getScopedStateForUser(user),
+      demo: DEMO_MODE,
     });
   });
 
@@ -532,6 +688,7 @@ async function startServer() {
     return res.json({
       user,
       state: getScopedStateForUser(user),
+      demo: DEMO_MODE,
     });
   });
 
@@ -545,7 +702,10 @@ async function startServer() {
       return res.status(404).json({ error: 'No active account found with that email address.' });
     }
     const resetCode = `NSA-${Math.floor(100000 + Math.random() * 900000)}`;
-    const cred = dbStorage.credentials[user.id] || createCredential(user.id, 'Northstar@2026');
+    const cred = dbStorage.credentials[user.id];
+    if (!cred) {
+      return res.status(409).json({ error: 'Account credentials are not configured.' });
+    }
     cred.resetToken = resetCode;
     cred.resetExpiresAt = Date.now() + 1000 * 60 * 15;
     dbStorage.credentials[user.id] = cred;
@@ -609,11 +769,18 @@ async function startServer() {
     const { action, payload } = req.body || {};
     const erp = dbStorage.erp;
 
-    if (
-      actor.role === 'Admin' &&
-      !actor.permissions?.some((permission) => permission !== 'VIEW_REPORTS')
-    ) {
-      return res.status(403).json({ error: 'This administrator account has report-only access.' });
+    if (actor.role === 'Admin' && !isFullAccessAdmin(actor)) {
+      const requirements = getAdminMutationRequirements(action, payload);
+      if (
+        !requirements ||
+        requirements.some(
+          ({ module, level }) => !canAccessAdminModule(actor, module, level)
+        )
+      ) {
+        return res.status(403).json({
+          error: 'Your administrator account does not have the required module access for this action.',
+        });
+      }
     }
 
     try {
@@ -632,6 +799,8 @@ async function startServer() {
             password,
             studentDetails,
             teacherDetails,
+            moduleAccess,
+            fullAccess,
           } = payload;
 
           if (!fullName || !email || !username || !role) {
@@ -640,8 +809,20 @@ async function startServer() {
           if (!['Student', 'Teacher', 'Admin'].includes(role)) {
             return res.status(400).json({ error: 'Select a supported account role.' });
           }
-          if (role === 'Admin' && !hasUserManagementPermission(actor)) {
-            return res.status(403).json({ error: 'You are not authorized to create administrator accounts.' });
+          if (role === 'Admin' && !isFullAccessAdmin(actor)) {
+            return res.status(403).json({ error: 'Only a full-access administrator can create administrator accounts.' });
+          }
+          let normalizedModuleAccess: AdminModuleAccess | null = null;
+          if (role === 'Admin' && fullAccess !== true) {
+            normalizedModuleAccess = normalizeAdminModuleAccess(moduleAccess);
+            if (
+              !normalizedModuleAccess ||
+              Object.keys(normalizedModuleAccess).length === 0
+            ) {
+              return res.status(400).json({
+                error: 'Select at least one valid module permission for the administrator account.',
+              });
+            }
           }
           if (!passwordMeetsRequirements(String(password || ''))) {
             return res.status(400).json({ error: 'Initial password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
@@ -662,8 +843,18 @@ async function startServer() {
           }
 
           if (role === 'Student') {
-            if (!studentDetails?.admissionNo || !studentDetails?.classId || !studentDetails?.sectionId) {
-              return res.status(400).json({ error: 'Admission number, class, and section are required for students.' });
+            if (
+              !studentDetails?.admissionNo ||
+              !studentDetails?.classId ||
+              !studentDetails?.sectionId ||
+              !studentDetails?.dateOfBirth ||
+              !['Male', 'Female', 'Other'].includes(studentDetails?.gender) ||
+              !studentDetails?.guardianName ||
+              !studentDetails?.guardianPhone
+            ) {
+              return res.status(400).json({
+                error: 'Admission number, class, section, date of birth, gender, guardian name, and guardian phone are required for students.',
+              });
             }
             const section = erp.sections.find((item) => item.id === studentDetails.sectionId);
             if (
@@ -712,7 +903,11 @@ async function startServer() {
             lastLoginAt: null,
             createdAt: nowIso,
             updatedAt: nowIso,
-            ...(role === 'Admin' ? { permissions: ['VIEW_REPORTS'] } : {}),
+            ...(role === 'Admin'
+              ? fullAccess === true
+                ? { permissions: ['ALL_MODULES'] }
+                : { permissions: [], moduleAccess: normalizedModuleAccess! }
+              : {}),
           };
 
           erp.users.push(newUser);
@@ -723,16 +918,16 @@ async function startServer() {
               userId: newUserId,
               admissionNo: String(studentDetails.admissionNo).trim(),
               rollNo: String(studentDetails.rollNo || `${studentDetails.admissionNo.slice(-3)}`).trim(),
-              dateOfBirth: studentDetails.dateOfBirth || '2010-05-01',
-              gender: studentDetails.gender || 'Other',
-              bloodGroup: studentDetails.bloodGroup || 'O+',
+              dateOfBirth: String(studentDetails.dateOfBirth).trim(),
+              gender: studentDetails.gender,
+              bloodGroup: String(studentDetails.bloodGroup || '').trim(),
               classId: studentDetails.classId,
               sectionId: studentDetails.sectionId,
               admissionDate: studentDetails.admissionDate || nowIso.slice(0, 10),
               address: studentDetails.address || '',
-              guardianName: studentDetails.guardianName || 'Guardian',
-              guardianRelation: studentDetails.guardianRelation || 'Parent',
-              guardianPhone: studentDetails.guardianPhone || phone || '',
+              guardianName: String(studentDetails.guardianName).trim(),
+              guardianRelation: String(studentDetails.guardianRelation || '').trim(),
+              guardianPhone: String(studentDetails.guardianPhone).trim(),
               guardianEmail: studentDetails.guardianEmail || '',
               guardianOccupation: studentDetails.guardianOccupation || '',
               medicalNotes: studentDetails.medicalNotes || '',
@@ -772,17 +967,21 @@ async function startServer() {
 
         // 2. ADMIN: UPDATE USER STATUS OR DETAILS
         case 'UPDATE_USER_STATUS': {
-          if (!hasUserManagementPermission(actor)) {
-            return res.status(403).json({ error: 'The Manage Users permission is required to modify account statuses.' });
-          }
           const { userId, status } = payload;
           const target = erp.users.find((u) => u.id === userId);
           if (!target) return res.status(404).json({ error: 'User not found.' });
+          const canManageTarget =
+            hasUserManagementPermission(actor) ||
+            (target.role === 'Student' && canAccessAdminModule(actor, 'student-profiles', 'manage')) ||
+            (target.role === 'Teacher' && canAccessAdminModule(actor, 'teachers', 'manage'));
+          if (!canManageTarget) {
+            return res.status(403).json({ error: 'Manage access to this account’s module is required to modify its status.' });
+          }
           if (!['Active', 'Inactive', 'Archived'].includes(status)) {
             return res.status(400).json({ error: 'Select a supported account status.' });
           }
-          if (target.role === 'Admin' && !hasUserManagementPermission(actor)) {
-            return res.status(403).json({ error: 'You are not authorized to manage administrator accounts.' });
+          if (target.role === 'Admin' && !isFullAccessAdmin(actor)) {
+            return res.status(403).json({ error: 'Only a full-access administrator can manage administrator accounts.' });
           }
           if (target.id === actor.id && status !== 'Active') {
             return res.status(400).json({ error: 'You cannot deactivate your own active administrator account.' });
@@ -804,8 +1003,8 @@ async function startServer() {
           if (target.id === actor.id) {
             return res.status(400).json({ error: 'Use Account Security to change your own password.' });
           }
-          if (target.role === 'Admin' && !hasUserManagementPermission(actor)) {
-            return res.status(403).json({ error: 'You are not authorized to reset administrator passwords.' });
+          if (target.role === 'Admin' && !isFullAccessAdmin(actor)) {
+            return res.status(403).json({ error: 'Only a full-access administrator can reset administrator passwords.' });
           }
           if (!passwordMeetsRequirements(String(newPassword || ''))) {
             return res.status(400).json({ error: 'Temporary password must be at least 8 characters and include uppercase, lowercase, and numeric characters.' });
@@ -822,6 +1021,52 @@ async function startServer() {
             createdAt: new Date().toISOString(),
           });
           addAuditLog(actor, 'Administrative Password Reset', 'Security', target.email, `Reset password for ${target.fullName}.`);
+          break;
+        }
+
+        case 'UPDATE_ADMIN_PERMISSIONS': {
+          if (!isFullAccessAdmin(actor)) {
+            return res.status(403).json({ error: 'Only a full-access administrator can change administrator permissions.' });
+          }
+          const { userId, fullAccess, moduleAccess } = payload;
+          const target = erp.users.find((candidate) => candidate.id === userId);
+          if (!target || target.role !== 'Admin') {
+            return res.status(404).json({ error: 'Administrator account not found.' });
+          }
+          if (target.id === actor.id) {
+            return res.status(400).json({ error: 'You cannot change your own administrator permissions.' });
+          }
+          if (fullAccess === true) {
+            target.permissions = ['ALL_MODULES'];
+            delete target.moduleAccess;
+          } else {
+            const normalizedModuleAccess = normalizeAdminModuleAccess(moduleAccess);
+            if (
+              !normalizedModuleAccess ||
+              Object.keys(normalizedModuleAccess).length === 0
+            ) {
+              return res.status(400).json({
+                error: 'Select at least one valid module permission for the administrator account.',
+              });
+            }
+            target.permissions = [];
+            target.moduleAccess = normalizedModuleAccess;
+          }
+          revokeSessionsForUser(target.id);
+          target.updatedAt = new Date().toISOString();
+          addAuditLog(
+            actor,
+            'Updated Administrator Module Access',
+            'Users & Accounts',
+            target.fullName,
+            fullAccess === true
+              ? 'Granted full administrator access.'
+              : `Set administrator module access for ${target.moduleAccess
+                  ? Object.entries(target.moduleAccess)
+                      .map(([module, level]) => `${module}:${level}`)
+                      .join(', ')
+                  : 'no modules'}.`
+          );
           break;
         }
 
@@ -919,7 +1164,9 @@ async function startServer() {
         case 'CREATE_CLASS': {
           if (actor.role !== 'Admin') return res.status(403).json({ error: 'Admin permission required.' });
           const { name, gradeLevel, roomNumber, capacity, sectionName, classTeacherId } = payload;
-          if (!name || !gradeLevel) return res.status(400).json({ error: 'Class name and grade level are required.' });
+          if (!name || !Number.isFinite(Number(gradeLevel)) || Number(gradeLevel) <= 0) {
+            return res.status(400).json({ error: 'Class name and valid grade level are required.' });
+          }
           if (erp.classes.some((c) => c.name.toLowerCase() === String(name).trim().toLowerCase())) {
             return res.status(400).json({ error: `Class "${name}" already exists.` });
           }
@@ -929,8 +1176,8 @@ async function startServer() {
             name: String(name).trim(),
             gradeLevel: Number(gradeLevel),
             academicYearId: erp.schoolSettings.currentAcademicYearId,
-            roomNumber: String(roomNumber || 'Main Academic Block').trim(),
-            capacity: Number(capacity || 35),
+            roomNumber: String(roomNumber || '').trim(),
+            capacity: Number(capacity || 0),
             status: 'Active',
           });
           if (sectionName) {
@@ -938,9 +1185,9 @@ async function startServer() {
               id: `sec-${Date.now()}`,
               classId,
               name: String(sectionName).trim(),
-              classTeacherId: classTeacherId || 'usr-tch-1',
-              capacity: Number(capacity || 30),
-              room: String(roomNumber || 'Room 101').trim(),
+              classTeacherId: String(classTeacherId || ''),
+              capacity: Number(capacity || 0),
+              room: String(roomNumber || '').trim(),
             });
           }
           addAuditLog(actor, 'Created Academic Class', 'Academic Management', String(name), `Created class ${name} (Grade ${gradeLevel}).`);
@@ -951,6 +1198,15 @@ async function startServer() {
           if (actor.role !== 'Admin') return res.status(403).json({ error: 'Admin permission required.' });
           const { classId, name, classTeacherId, capacity, room } = payload;
           if (!classId || !name) return res.status(400).json({ error: 'Class and section name are required.' });
+          if (!erp.classes.some((schoolClass) => schoolClass.id === classId)) {
+            return res.status(400).json({ error: 'Select an existing class.' });
+          }
+          if (
+            classTeacherId &&
+            !erp.teacherProfiles.some((profile) => profile.userId === classTeacherId)
+          ) {
+            return res.status(400).json({ error: 'Select an existing teacher or leave the section unassigned.' });
+          }
           if (erp.sections.some((s) => s.classId === classId && s.name.toLowerCase() === String(name).trim().toLowerCase())) {
             return res.status(400).json({ error: `Section "${name}" already exists in this class.` });
           }
@@ -958,9 +1214,9 @@ async function startServer() {
             id: `sec-${Date.now()}`,
             classId,
             name: String(name).trim(),
-            classTeacherId: classTeacherId || 'usr-tch-1',
-            capacity: Number(capacity || 30),
-            room: String(room || 'Assigned Room').trim(),
+            classTeacherId: String(classTeacherId || ''),
+            capacity: Number(capacity || 0),
+            room: String(room || '').trim(),
           });
           addAuditLog(actor, 'Created Class Section', 'Academic Management', `${classId} · ${name}`, 'Added new section to class.');
           break;
@@ -970,6 +1226,15 @@ async function startServer() {
           if (actor.role !== 'Admin') return res.status(403).json({ error: 'Admin permission required.' });
           const { code, name, department, maxMarks, passMarks, isElective } = payload;
           if (!code || !name) return res.status(400).json({ error: 'Subject code and name are required.' });
+          if (
+            !Number.isFinite(Number(maxMarks)) ||
+            Number(maxMarks) <= 0 ||
+            !Number.isFinite(Number(passMarks)) ||
+            Number(passMarks) < 0 ||
+            Number(passMarks) > Number(maxMarks)
+          ) {
+            return res.status(400).json({ error: 'Enter valid maximum and passing marks.' });
+          }
           if (erp.subjects.some((s) => s.code.toLowerCase() === String(code).trim().toLowerCase())) {
             return res.status(400).json({ error: `Subject code "${code}" already exists.` });
           }
@@ -977,9 +1242,9 @@ async function startServer() {
             id: `sub-${Date.now()}`,
             code: String(code).trim().toUpperCase(),
             name: String(name).trim(),
-            department: String(department || 'General Academics').trim(),
-            maxMarks: Number(maxMarks || 100),
-            passMarks: Number(passMarks || 40),
+            department: String(department || '').trim(),
+            maxMarks: Number(maxMarks),
+            passMarks: Number(passMarks),
             isElective: Boolean(isElective),
             status: 'Active',
           });
@@ -1023,11 +1288,32 @@ async function startServer() {
           if (!classId || !sectionId || !date || !Array.isArray(entries)) {
             return res.status(400).json({ error: 'Class, section, date, and student attendance entries are required.' });
           }
+          const targetSection = erp.sections.find((section) => section.id === sectionId);
+          if (!erp.classes.some((schoolClass) => schoolClass.id === classId) || !targetSection || targetSection.classId !== classId) {
+            return res.status(400).json({ error: 'Select a valid class and matching section.' });
+          }
+          if (
+            !entries.length ||
+            entries.some(
+              (entry) =>
+                !erp.studentProfiles.some(
+                  (profile) =>
+                    profile.userId === entry.studentId &&
+                    profile.classId === classId &&
+                    profile.sectionId === sectionId
+                ) ||
+                !['Present', 'Absent', 'Late', 'Approved Leave'].includes(entry.status)
+            )
+          ) {
+            return res.status(400).json({ error: 'Attendance entries must use a valid status and belong to students enrolled in the selected section.' });
+          }
 
           if (actor.role === 'Teacher') {
             const isAssigned =
-              erp.teacherAssignments.some((ta) => ta.teacherId === actor.id && ta.sectionId === sectionId) ||
-              erp.sections.some((sec) => sec.id === sectionId && sec.classTeacherId === actor.id);
+              erp.teacherAssignments.some(
+                (ta) => ta.teacherId === actor.id && ta.classId === classId && ta.sectionId === sectionId
+              ) ||
+              targetSection.classTeacherId === actor.id;
             if (!isAssigned) {
               return res.status(403).json({ error: 'You are not assigned to record attendance for this class section.' });
             }
@@ -1090,10 +1376,42 @@ async function startServer() {
             return res.status(403).json({ error: 'Unauthorized to create assessments.' });
           }
           const { title, type, classId, sectionId, subjectId, maxMarks, passMarks, scheduledDate, dueDate, instructions } = payload;
-          if (!title || !classId || !sectionId || !subjectId || !maxMarks) {
-            return res.status(400).json({ error: 'Assessment title, class, section, subject, and maximum marks are required.' });
+          const activeTerm = erp.academicTerms.find((term) => term.isActive);
+          if (!title || !classId || !sectionId || !subjectId || !maxMarks || !scheduledDate || !dueDate) {
+            return res.status(400).json({ error: 'Assessment title, class, section, subject, maximum marks, and dates are required.' });
           }
-          if (Number(maxMarks) <= 0 || Number(passMarks) < 0 || Number(passMarks) > Number(maxMarks)) {
+          const targetSection = erp.sections.find((section) => section.id === sectionId);
+          if (
+            !erp.classes.some((schoolClass) => schoolClass.id === classId) ||
+            !targetSection ||
+            targetSection.classId !== classId ||
+            !erp.subjects.some((subject) => subject.id === subjectId)
+          ) {
+            return res.status(400).json({ error: 'Select a valid class, matching section, and subject.' });
+          }
+          if (actor.role === 'Teacher') {
+            const isAssigned =
+              erp.teacherAssignments.some(
+                (assignment) =>
+                  assignment.teacherId === actor.id &&
+                  assignment.classId === classId &&
+                  assignment.sectionId === sectionId &&
+                  assignment.subjectId === subjectId
+              ) ||
+              targetSection.classTeacherId === actor.id;
+            if (!isAssigned) {
+              return res.status(403).json({ error: 'You are not assigned to create assessments for this class section and subject.' });
+            }
+          }
+          if (!activeTerm) {
+            return res.status(400).json({ error: 'Configure an active academic term before creating assessments.' });
+          }
+          if (
+            Number(maxMarks) <= 0 ||
+            !Number.isFinite(Number(passMarks)) ||
+            Number(passMarks) < 0 ||
+            Number(passMarks) > Number(maxMarks)
+          ) {
             return res.status(400).json({ error: 'Invalid maximum or passing marks configuration.' });
           }
           const newAssessmentId = `ass-${Date.now()}`;
@@ -1102,15 +1420,15 @@ async function startServer() {
             title: String(title).trim(),
             type: type || 'Quiz',
             academicYearId: erp.schoolSettings.currentAcademicYearId,
-            termId: erp.academicTerms.find((t) => t.isActive)?.id || 'term-fall-2026',
+            termId: activeTerm.id,
             classId,
             sectionId,
             subjectId,
             maxMarks: Number(maxMarks),
-            passMarks: Number(passMarks || Math.round(Number(maxMarks) * 0.4)),
-            weightagePercent: 20,
-            scheduledDate: scheduledDate || '2026-10-25',
-            dueDate: dueDate || scheduledDate || '2026-10-25',
+            passMarks: Number(passMarks),
+            weightagePercent: 0,
+            scheduledDate: String(scheduledDate),
+            dueDate: String(dueDate),
             instructions: String(instructions || '').trim(),
             workflowStatus: 'Draft',
             createdBy: actor.id,
@@ -1241,12 +1559,29 @@ async function startServer() {
           if (!studentId || !note) {
             return res.status(400).json({ error: 'Student and evaluation note are required.' });
           }
+          const student = erp.studentProfiles.find((profile) => profile.userId === studentId);
+          if (!student) return res.status(404).json({ error: 'Student record not found.' });
+          if (
+            actor.role === 'Teacher' &&
+            !erp.teacherAssignments.some(
+              (assignment) =>
+                assignment.teacherId === actor.id &&
+                assignment.classId === student.classId &&
+                assignment.sectionId === student.sectionId &&
+                (!subjectId || assignment.subjectId === subjectId)
+            ) &&
+            !erp.sections.some(
+              (section) => section.id === student.sectionId && section.classTeacherId === actor.id
+            )
+          ) {
+            return res.status(403).json({ error: 'You are not assigned to evaluate this student.' });
+          }
           const nowIso = new Date().toISOString();
           erp.studentEvaluations.unshift({
             id: `eval-${Date.now()}`,
             studentId,
             teacherId: actor.id,
-            subjectId: subjectId || 'sub-math',
+            subjectId: String(subjectId || ''),
             category: category || 'Academic Progress',
             note: String(note).trim(),
             strengths: String(strengths || '').trim(),
@@ -1288,7 +1623,7 @@ async function startServer() {
             if (exists) continue;
 
             const challanId = `chl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-            const challanNo = `NSA-CHL-2026-${1010 + erp.feeChallans.length + createdCount}`;
+            const challanNo = `NSA-CHL-${getPakistanDate().slice(0, 4)}-${1010 + erp.feeChallans.length + createdCount}`;
             erp.feeChallans.unshift({
               id: challanId,
               challanNo,
@@ -1360,7 +1695,7 @@ async function startServer() {
           }
           if (payAmt > summary.remainingBalance) {
             return res.status(400).json({
-              error: `Payment amount ($${payAmt.toFixed(2)}) exceeds the remaining challan balance ($${summary.remainingBalance.toFixed(2)}).`,
+              error: `Payment amount (${formatPKR(payAmt)}) exceeds the remaining challan balance (${formatPKR(summary.remainingBalance)}).`,
             });
           }
           if (
@@ -1375,7 +1710,7 @@ async function startServer() {
             return res.status(400).json({ error: `Duplicate transaction reference number "${referenceNo}" detected.` });
           }
 
-          const receiptNo = `NSA-RCP-2026-${String(505 + erp.payments.length).padStart(4, '0')}`;
+          const receiptNo = `NSA-RCP-${getPakistanDate().slice(0, 4)}-${String(505 + erp.payments.length).padStart(4, '0')}`;
           const isOfficeCash = normalizedMethod === 'Cash Counter';
           erp.payments.unshift({
             id: `pay-${Date.now()}`,
@@ -1402,7 +1737,7 @@ async function startServer() {
               'Submitted Payment for Verification',
               'Finance',
               `${receiptNo} (${challan.challanNo})`,
-              `Submitted $${payAmt.toFixed(2)} via ${normalizedMethod}; funds are not applied to the balance until verified.`
+              `Submitted ${formatPKR(payAmt)} via ${normalizedMethod}; funds are not applied to the balance until verified.`
             );
             break;
           }
@@ -1423,7 +1758,7 @@ async function startServer() {
             id: `notif-${Date.now()}`,
             userId: challan.studentId,
             title: `Payment Receipt Issued: ${receiptNo}`,
-            message: `Payment of $${payAmt.toFixed(2)} recorded for Challan ${challan.challanNo}. Remaining balance: $${updatedSummary.remainingBalance.toFixed(2)}.`,
+            message: `Payment of ${formatPKR(payAmt)} recorded for Challan ${challan.challanNo}. Remaining balance: ${formatPKR(updatedSummary.remainingBalance)}.`,
             category: 'Finance',
             isRead: false,
             linkTab: 'payments',
@@ -1435,7 +1770,7 @@ async function startServer() {
             'Recorded Fee Payment',
             'Finance',
             `${receiptNo} (${challan.challanNo})`,
-            `Recorded $${payAmt.toFixed(2)} via ${normalizedMethod}. New status: ${updatedSummary.computedStatus}.`
+            `Recorded ${formatPKR(payAmt)} via ${normalizedMethod}. New status: ${updatedSummary.computedStatus}.`
           );
           break;
         }
@@ -1480,7 +1815,7 @@ async function startServer() {
             decision === 'confirm' ? 'Verified Bank Payment' : 'Rejected Bank Payment',
             'Finance',
             `${payment.receiptNo} (${payment.referenceNo})`,
-            `Manual transfer of $${payment.amount.toFixed(2)} ${decision === 'confirm' ? 'verified' : 'rejected'}.${payment.verificationNote ? ` Note: ${payment.verificationNote}` : ''}`
+            `Manual transfer of ${formatPKR(payment.amount)} ${decision === 'confirm' ? 'verified' : 'rejected'}.${payment.verificationNote ? ` Note: ${payment.verificationNote}` : ''}`
           );
           break;
         }
@@ -1534,7 +1869,7 @@ async function startServer() {
           }
           if (payAmt > summary.remainingBalance) {
             return res.status(400).json({
-              error: `Payment amount ($${payAmt.toFixed(2)}) exceeds the remaining challan balance ($${summary.remainingBalance.toFixed(2)}).`,
+              error: `Payment amount (${formatPKR(payAmt)}) exceeds the remaining challan balance (${formatPKR(summary.remainingBalance)}).`,
             });
           }
           const normalizedReference = String(referenceNo || '').trim();
@@ -1548,7 +1883,7 @@ async function startServer() {
           ) {
             return res.status(400).json({ error: `Duplicate transaction reference number "${normalizedReference}" detected.` });
           }
-          const receiptNo = `NSA-RCP-2026-${String(505 + erp.payments.length).padStart(4, '0')}`;
+          const receiptNo = `NSA-RCP-${getPakistanDate().slice(0, 4)}-${String(505 + erp.payments.length).padStart(4, '0')}`;
           erp.payments.unshift({
             id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             receiptNo,
@@ -1573,7 +1908,7 @@ async function startServer() {
             'Recorded Teacher Cash Collection',
             'Finance',
             `${receiptNo} (${challan.challanNo})`,
-            `Recorded $${payAmt.toFixed(2)} from ${student.userId}; cash handover remains pending.`
+            `Recorded ${formatPKR(payAmt)} from ${student.userId}; cash handover remains pending.`
           );
           break;
         }
@@ -1643,7 +1978,7 @@ async function startServer() {
             'Submitted Teacher Cash Handover',
             'Finance',
             handoverId,
-            `Submitted $${handedOver.toFixed(2)} against $${amountCollected.toFixed(2)} collected.${isDiscrepancy ? ' Discrepancy flagged for office review.' : ''}`
+            `Submitted ${formatPKR(handedOver)} against ${formatPKR(amountCollected)} collected.${isDiscrepancy ? ' Discrepancy flagged for office review.' : ''}`
           );
           break;
         }
@@ -1692,7 +2027,7 @@ async function startServer() {
             isDiscrepancy ? 'Recorded Cash Handover Discrepancy' : 'Confirmed Teacher Cash Handover',
             'Finance',
             handover.id,
-            `Office recorded $${received.toFixed(2)} against $${handover.amountCollected.toFixed(2)} collected.${noteText ? ` Note: ${noteText}` : ''}`
+            `Office recorded ${formatPKR(received)} against ${formatPKR(handover.amountCollected)} collected.${noteText ? ` Note: ${noteText}` : ''}`
           );
           break;
         }
@@ -1700,8 +2035,8 @@ async function startServer() {
         case 'CREATE_FINE': {
           if (actor.role !== 'Admin') return res.status(403).json({ error: 'Only Administrators can issue fines.' });
           const { studentId, challanId, category, reason, amount, dueDate } = payload;
-          if (!studentId || !reason || !amount || Number(amount) <= 0) {
-            return res.status(400).json({ error: 'Student, reason, and positive fine amount are required.' });
+          if (!studentId || !reason || !amount || Number(amount) <= 0 || !dueDate) {
+            return res.status(400).json({ error: 'Student, reason, positive fine amount, and due date are required.' });
           }
           erp.fines.unshift({
             id: `fine-${Date.now()}`,
@@ -1710,12 +2045,12 @@ async function startServer() {
             category: category || 'Late Fee',
             reason: String(reason).trim(),
             amount: Number(amount),
-            issuedDate: new Date().toISOString().slice(0, 10),
-            dueDate: dueDate || '2026-11-05',
+            issuedDate: getPakistanDate(),
+            dueDate: String(dueDate),
             status: 'Unpaid',
             createdBy: actor.id,
           });
-          addAuditLog(actor, 'Issued Student Fine', 'Finance', `${studentId} — $${Number(amount).toFixed(2)}`, `Issued ${category} fine: ${reason}`);
+          addAuditLog(actor, 'Issued Student Fine', 'Finance', `${studentId} — ${formatPKR(Number(amount))}`, `Issued ${category} fine: ${reason}`);
           break;
         }
 
@@ -1727,7 +2062,7 @@ async function startServer() {
           fine.status = 'Waived';
           fine.waivedBy = actor.id;
           fine.waivedReason = String(waivedReason || 'Administrative waiver authorized.').trim();
-          addAuditLog(actor, 'Waived Student Fine', 'Finance', `${fine.id} ($${fine.amount})`, `Reason: ${fine.waivedReason}`);
+          addAuditLog(actor, 'Waived Student Fine', 'Finance', `${fine.id} (${formatPKR(fine.amount)})`, `Reason: ${fine.waivedReason}`);
           break;
         }
 
@@ -1739,6 +2074,23 @@ async function startServer() {
           const { title, message, audienceType, targetClassId, targetSectionId, isPinned, publishDate, expiryDate, status } = payload;
           if (!title || !message) {
             return res.status(400).json({ error: 'Announcement title and message are required.' });
+          }
+          if (actor.role === 'Teacher') {
+            const targetSection = erp.sections.find(
+              (section) => section.id === targetSectionId && section.classId === targetClassId
+            );
+            const isAssigned =
+              Boolean(targetSection) &&
+              (erp.teacherAssignments.some(
+                (assignment) =>
+                  assignment.teacherId === actor.id &&
+                  assignment.classId === targetClassId &&
+                  assignment.sectionId === targetSectionId
+              ) ||
+                targetSection?.classTeacherId === actor.id);
+            if (!isAssigned) {
+              return res.status(403).json({ error: 'Teachers may publish announcements only to their assigned sections.' });
+            }
           }
           const effectiveAudience = actor.role === 'Teacher' ? 'Class' : audienceType || 'All';
           erp.announcements.unshift({
@@ -1752,8 +2104,8 @@ async function startServer() {
             authorName: actor.fullName,
             authorRole: actor.role,
             isPinned: actor.role === 'Admin' ? Boolean(isPinned) : false,
-            status: status || 'Published',
-            publishDate: publishDate || new Date().toISOString().slice(0, 10),
+            status: actor.role === 'Teacher' ? 'Published' : status || 'Published',
+            publishDate: publishDate || getPakistanDate(),
             expiryDate: expiryDate || null,
             readByUserIds: [actor.id],
             createdAt: new Date().toISOString(),
@@ -1824,6 +2176,17 @@ async function startServer() {
 
         // 12. NOTIFICATIONS & SCHOOL SETTINGS
         case 'MARK_NOTIFICATIONS_READ': {
+          const notificationId = payload?.notificationId;
+          if (notificationId) {
+            const notification = erp.notifications.find(
+              (item) => item.id === notificationId && item.userId === actor.id
+            );
+            if (!notification) {
+              return res.status(404).json({ error: 'Notification not found.' });
+            }
+            notification.isRead = true;
+            break;
+          }
           erp.notifications.forEach((n) => {
             if (n.userId === actor.id) n.isRead = true;
           });

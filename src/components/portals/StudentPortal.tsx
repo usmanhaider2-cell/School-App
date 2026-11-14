@@ -23,6 +23,7 @@ import {
   PrintableReportCardModal,
   StatusIndicator,
 } from '../ui/PrintDocuments.tsx';
+import { formatPKR } from '../../utils/localization.ts';
 
 interface StudentPortalProps {
   activeTab: string;
@@ -83,12 +84,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
       (c) => calculateChallanSummary(c, state.payments, state.fines).remainingBalance > 0
     );
 
-    const publishedMarksCount = state.studentMarks.length;
-    const totalObtained = state.studentMarks.reduce((s, m) => s + m.obtainedMarks, 0);
-    const totalMax = state.studentMarks.reduce((s, m) => {
-      const ass = state.assessments.find((a) => a.id === m.assessmentId);
-      return s + (ass?.maxMarks || 100);
-    }, 0);
+    const marksWithAssessments = state.studentMarks.flatMap((mark) => {
+      const assessment = state.assessments.find((item) => item.id === mark.assessmentId);
+      return assessment && assessment.maxMarks > 0 ? [{ mark, assessment }] : [];
+    });
+    const publishedMarksCount = marksWithAssessments.length;
+    const totalObtained = marksWithAssessments.reduce((sum, item) => sum + item.mark.obtainedMarks, 0);
+    const totalMax = marksWithAssessments.reduce((sum, item) => sum + item.assessment.maxMarks, 0);
     const overallGrade = calculateGrade(totalObtained, totalMax);
 
     return (
@@ -157,7 +159,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
               <DollarSign className="w-4 h-4 text-amber-600" />
             </div>
             <div className="text-2xl font-mono font-bold text-[#0F172A] dark:text-white mt-2 tabular-nums">
-              ${totalOutstanding.toFixed(2)}
+              {formatPKR(totalOutstanding)}
             </div>
             <div className="text-xs text-[#64748B] mt-1">
               {nextUnpaidChallan ? `Next due ${nextUnpaidChallan.dueDate}` : 'All challans settled'}
@@ -170,7 +172,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
               <GraduationCap className="w-4 h-4 text-slate-600" />
             </div>
             <div className="text-2xl font-mono font-bold text-[#0F172A] dark:text-white mt-2 tabular-nums">
-              ${unpaidFinesTotal.toFixed(2)}
+              {formatPKR(unpaidFinesTotal)}
             </div>
             <div className="text-xs text-[#64748B] mt-1">
               {state.fines.filter((f) => f.status === 'Unpaid').length} active fine record(s)
@@ -201,7 +203,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
               {state.studentMarks.map((m) => {
                 const ass = state.assessments.find((a) => a.id === m.assessmentId);
                 const sub = state.subjects.find((s) => s.id === ass?.subjectId);
-                const calc = calculateGrade(m.obtainedMarks, ass?.maxMarks || 100);
+                const maxMarks = ass?.maxMarks || 0;
+                const calc = calculateGrade(m.obtainedMarks, maxMarks);
                 return (
                   <div
                     key={m.id}
@@ -218,7 +221,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                       </div>
                       <div className="text-right font-mono shrink-0 tabular-nums">
                         <div className="font-bold text-slate-900 dark:text-white">
-                          {m.obtainedMarks} / {ass?.maxMarks || 100} ({calc.percentage}%)
+                          {maxMarks > 0
+                            ? `${m.obtainedMarks} / ${maxMarks} (${calc.percentage}%)`
+                            : `${m.obtainedMarks} / — (N/A)`}
                         </div>
                         <div className="text-[#1e5b48] font-semibold">Grade {m.grade}</div>
                       </div>
@@ -226,7 +231,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     <div className="w-full h-2 bg-slate-200/70 dark:bg-slate-700 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-[#1e5b48] rounded-full transition-all"
-                        style={{ width: `${Math.min(100, calc.percentage)}%` }}
+                        style={{ width: `${maxMarks > 0 ? Math.min(100, calc.percentage) : 0}%` }}
                       />
                     </div>
                   </div>
@@ -256,8 +261,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     <span className="font-mono">Due {nextUnpaidChallan.dueDate}</span>
                   </div>
                   <p className="text-amber-800 dark:text-amber-300/90">
-                    Challan {nextUnpaidChallan.challanNo} has an open balance of $
-                    {totalOutstanding.toFixed(2)}.
+                    Challan {nextUnpaidChallan.challanNo} has an open balance of {formatPKR(totalOutstanding)}.
                   </p>
                 </div>
               ) : (
@@ -448,6 +452,56 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
     );
   }
 
+  if (activeTab === 'class-subjects') {
+    const classAssignments = state.teacherAssignments.filter(
+      (assignment) => assignment.sectionId === myProfile?.sectionId
+    );
+
+    return (
+      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-[#E2E8F0] p-5 dark:border-slate-800">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            {myClass?.name || 'My Class'} · {mySection?.name || 'Section'}
+          </h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Academic Session {state.academicYears.find((year) => year.id === state.schoolSettings.currentAcademicYearId)?.name}
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px] text-left text-xs">
+            <thead className="bg-[#F6F8FC] text-slate-500 dark:bg-slate-800/60">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Subject</th>
+                <th className="px-4 py-3 font-semibold">Teacher</th>
+                <th className="px-4 py-3 font-semibold">Schedule</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {classAssignments.map((assignment) => (
+                <tr key={assignment.id}>
+                  <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                    {state.subjects.find((subject) => subject.id === assignment.subjectId)?.name}
+                  </td>
+                  <td className="px-4 py-3">
+                    {state.users.find((user) => user.id === assignment.teacherId)?.fullName || '—'}
+                  </td>
+                  <td className="px-4 py-3">{assignment.scheduleSlot}</td>
+                </tr>
+              ))}
+              {!classAssignments.length && (
+                <tr>
+                  <td colSpan={3} className="px-4 py-8 text-center text-slate-500">
+                    No subjects have been assigned to your class yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // 3. MY ATTENDANCE
   // ---------------------------------------------------------------------------
@@ -567,7 +621,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
               {state.studentMarks.map((m) => {
                 const ass = state.assessments.find((a) => a.id === m.assessmentId);
                 const sub = state.subjects.find((s) => s.id === ass?.subjectId);
-                const calc = calculateGrade(m.obtainedMarks, ass?.maxMarks || 100);
+                const calc = calculateGrade(m.obtainedMarks, ass?.maxMarks || 0);
                 return (
                   <tr key={m.id}>
                     <td className="py-3 px-4 font-medium">
@@ -679,19 +733,19 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
             <div className="text-xs text-slate-500">Current Remaining Challan Balance</div>
             <div className="text-xl font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
-              ${totalOutstanding.toFixed(2)}
+              {formatPKR(totalOutstanding)}
             </div>
           </div>
           <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
             <div className="text-xs text-slate-500">Total Recorded Payments</div>
             <div className="text-xl font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
-              ${state.payments.reduce((s, p) => s + p.amount, 0).toFixed(2)}
+              {formatPKR(state.payments.reduce((s, p) => s + p.amount, 0))}
             </div>
           </div>
           <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
             <div className="text-xs text-slate-500">Active Unpaid Fines</div>
             <div className="text-xl font-mono font-bold text-red-700 dark:text-red-400 mt-1 tabular-nums">
-              ${unpaidFinesTotal.toFixed(2)}
+              {formatPKR(unpaidFinesTotal)}
             </div>
           </div>
         </div>
@@ -729,12 +783,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     <td className="py-3 px-4">
                       {c.feePeriod} · <span className="font-mono text-slate-500">Due {c.dueDate}</span>
                     </td>
-                    <td className="py-3 px-4 text-right font-mono">${sum.netPayable.toFixed(2)}</td>
+                    <td className="py-3 px-4 text-right font-mono">{formatPKR(sum.netPayable)}</td>
                     <td className="py-3 px-4 text-right font-mono text-emerald-700 dark:text-emerald-400">
-                      ${sum.amountPaid.toFixed(2)}
+                      {formatPKR(sum.amountPaid)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-bold">
-                      ${sum.remainingBalance.toFixed(2)}
+                      {formatPKR(sum.remainingBalance)}
                     </td>
                     <td className="py-3 px-4">
                       <StatusIndicator status={sum.computedStatus} />
@@ -779,7 +833,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                     {p.method} · <span className="font-mono text-slate-500">{p.referenceNo}</span>
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono font-bold">
-                    ${p.amount.toFixed(2)}
+                    {formatPKR(p.amount)}
                   </td>
                   <td className="py-2.5 px-4">{p.verificationStatus || 'Confirmed'}</td>
                 </tr>
@@ -816,7 +870,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                   <td className="py-2.5 px-4 font-medium">{f.category}</td>
                   <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{f.reason}</td>
                   <td className="py-2.5 px-4 font-mono">{f.dueDate}</td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold">${f.amount.toFixed(2)}</td>
+                  <td className="py-2.5 px-4 text-right font-mono font-bold">{formatPKR(f.amount)}</td>
                   <td className="py-2.5 px-4">
                     <StatusIndicator status={f.status} />
                   </td>

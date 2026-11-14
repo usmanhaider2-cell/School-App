@@ -41,6 +41,7 @@ import { AdminSecondaryModules } from './AdminSecondaryModules.tsx';
 import { AdminExamsResults } from './AdminExamsResults.tsx';
 import { AdminFinance } from './AdminFinance.tsx';
 import { UserAccountManagement } from './UserAccountManagement.tsx';
+import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
 
 interface AdminPortalProps {
   activeTab: string;
@@ -63,8 +64,10 @@ const adminSubTabMemory: {
 export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTab }) => {
   const { state, currentUser, mutate, exportCSV, addToast } = useERP();
 
-  const [selectedStudentId, setSelectedStudentIdState] = useState<string>(
-    adminSubTabMemory.selectedStudentId || state.studentProfiles[0]?.userId || 'usr-std-1'
+  const [selectedStudentId, setSelectedStudentIdState] = useState<string>(() =>
+    state.studentProfiles.some((profile) => profile.userId === adminSubTabMemory.selectedStudentId)
+      ? adminSubTabMemory.selectedStudentId!
+      : state.studentProfiles[0]?.userId || ''
   );
   const setSelectedStudentId = (id: string) => {
     adminSubTabMemory.selectedStudentId = id;
@@ -146,63 +149,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   const [newEmail, setNewEmail] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newPhone, setNewPhone] = useState('');
-  const [newAdmissionNo, setNewAdmissionNo] = useState('NSA-2026-013');
-  const [newClassId, setNewClassId] = useState('cls-10');
-  const [newSectionId, setNewSectionId] = useState('sec-10a');
-  const [newDob, setNewDob] = useState('2010-08-15');
-  const [newGender, setNewGender] = useState<'Male' | 'Female' | 'Other'>('Female');
+  const [newAdmissionNo, setNewAdmissionNo] = useState('');
+  const [newClassId, setNewClassId] = useState('');
+  const [newSectionId, setNewSectionId] = useState('');
+  const [newDob, setNewDob] = useState('');
+  const [newGender, setNewGender] = useState<'Male' | 'Female' | 'Other' | ''>('');
+  const [newBloodGroup, setNewBloodGroup] = useState('');
   const [newGuardianName, setNewGuardianName] = useState('');
-  const [newGuardianRelation, setNewGuardianRelation] = useState('Mother');
+  const [newGuardianRelation, setNewGuardianRelation] = useState('');
   const [newGuardianPhone, setNewGuardianPhone] = useState('');
   const [newAddress, setNewAddress] = useState('');
 
   // Teacher fields
-  const [newEmpId, setNewEmpId] = useState('EMP-1065');
-  const [newDept, setNewDept] = useState('Mathematics & Physical Sciences');
-  const [newQual, setNewQual] = useState('M.S. in Applied Mathematics');
-  const [newSpec, setNewSpec] = useState('Calculus & Linear Algebra');
+  const [newEmpId, setNewEmpId] = useState('');
+  const [newDept, setNewDept] = useState('');
+  const [newQual, setNewQual] = useState('');
+  const [newSpec, setNewSpec] = useState('');
 
   // Password reset by admin
-  const [resetTargetUserId, setResetTargetUserId] = useState(state.users[2]?.id || '');
+  const [resetTargetUserId, setResetTargetUserId] = useState('');
   const [resetTempPassword, setResetTempPassword] = useState('');
 
   // Academic creation forms
   const [newClassName, setNewClassName] = useState('');
-  const [newClassGrade, setNewClassGrade] = useState(10);
-  const [newClassRoom, setNewClassRoom] = useState('Wing C - Floor 3');
-  const [newSecClassId, setNewSecClassId] = useState('cls-10');
-  const [newSecName, setNewSecName] = useState('Section C');
-  const [newSecTeacherId, setNewSecTeacherId] = useState('usr-tch-1');
+  const [newClassGrade, setNewClassGrade] = useState(0);
+  const [newClassRoom, setNewClassRoom] = useState('');
+  const [newSecClassId, setNewSecClassId] = useState('');
+  const [newSecName, setNewSecName] = useState('');
+  const [newSecTeacherId, setNewSecTeacherId] = useState('');
 
   const [newSubCode, setNewSubCode] = useState('');
   const [newSubName, setNewSubName] = useState('');
-  const [newSubDept, setNewSubDept] = useState('Science');
-  const [newSubMax, setNewSubMax] = useState(100);
+  const [newSubDept, setNewSubDept] = useState('');
+  const [newSubMax, setNewSubMax] = useState(0);
+  const [newSubPass, setNewSubPass] = useState(0);
 
-  const [assignTeacherId, setAssignTeacherId] = useState('usr-tch-1');
-  const [assignClassId, setAssignClassId] = useState('cls-10');
-  const [assignSectionId, setAssignSectionId] = useState('sec-10a');
-  const [assignSubjectId, setAssignSubjectId] = useState('sub-math');
-  const [assignSlot, setAssignSlot] = useState('Mon / Wed / Fri · 10:30 AM');
+  const [assignTeacherId, setAssignTeacherId] = useState(state.teacherProfiles[0]?.userId || '');
+  const [assignClassId, setAssignClassId] = useState(state.classes[0]?.id || '');
+  const [assignSectionId, setAssignSectionId] = useState(state.sections[0]?.id || '');
+  const [assignSubjectId, setAssignSubjectId] = useState(state.subjects[0]?.id || '');
+  const [assignSlot, setAssignSlot] = useState('');
 
-  const [transferStudentId, setTransferStudentId] = useState('usr-std-1');
-  const [transferToClassId, setTransferToClassId] = useState('cls-10');
-  const [transferToSectionId, setTransferToSectionId] = useState('sec-10b');
+  const [transferStudentId, setTransferStudentId] = useState(state.studentProfiles[0]?.userId || '');
+  const [transferToClassId, setTransferToClassId] = useState('');
+  const [transferToSectionId, setTransferToSectionId] = useState('');
   const [transferNotes, setTransferNotes] = useState('');
 
   // Attendance Filter, Quick Mark Sheet & Amendment
-  const [attDate, setAttDate] = useState('2026-10-21');
-  const [attSectionFilter, setAttSectionFilter] = useState('sec-10a');
+  const [attDate, setAttDate] = useState(() => getPakistanDate());
+  const [attSectionFilter, setAttSectionFilter] = useState(state.sections[0]?.id || '');
   const [adminAttDraft, setAdminAttDraft] = useState<
     Record<string, { status: AttendanceStatus; remarks: string }>
   >({});
   const [adminAttSavedBanner, setAdminAttSavedBanner] = useState<boolean>(false);
-  const [amendStudentId, setAmendStudentId] = useState('usr-std-3');
-  const [amendDate, setAmendDate] = useState('2026-10-21');
+  const [amendStudentId, setAmendStudentId] = useState(state.studentProfiles[0]?.userId || '');
+  const [amendDate, setAmendDate] = useState(() => getPakistanDate());
   const [amendNewStatus, setAmendNewStatus] = useState<AttendanceStatus>('Approved Leave');
   const [amendReason, setAmendReason] = useState('');
 
-  const targetSectionIdForMark = attSectionFilter === 'ALL' ? 'sec-10a' : attSectionFilter;
+  const targetSectionIdForMark =
+    attSectionFilter === 'ALL' ? state.sections[0]?.id || '' : attSectionFilter;
   useEffect(() => {
     const enrolled = state.studentProfiles.filter(
       (sp) => sp.sectionId === targetSectionIdForMark
@@ -226,25 +232,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
   // Finance Challan & Payment forms
   const [challanTargetMode, setChallanTargetMode] = useState<'student' | 'class'>('student');
-  const [challanStudentId, setChallanStudentId] = useState('usr-std-1');
-  const [challanClassId, setChallanClassId] = useState('cls-10');
-  const [challanFsId, setChallanFsId] = useState('fs-grade10');
-  const [challanPeriod, setChallanPeriod] = useState('November 2026');
-  const [challanDueDate, setChallanDueDate] = useState('2026-11-15');
+  const [challanStudentId, setChallanStudentId] = useState(state.studentProfiles[0]?.userId || '');
+  const [challanClassId, setChallanClassId] = useState(state.classes[0]?.id || '');
+  const [challanFsId, setChallanFsId] = useState(state.feeStructures[0]?.id || '');
+  const [challanPeriod, setChallanPeriod] = useState(() =>
+    new Intl.DateTimeFormat('en-PK', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'Asia/Karachi',
+    }).format(new Date())
+  );
+  const [challanDueDate, setChallanDueDate] = useState(() => getPakistanDate());
   const [challanDiscount, setChallanDiscount] = useState(0);
   const [challanDiscountReason, setChallanDiscountReason] = useState('');
 
-  const [payChallanId, setPayChallanId] = useState('chl-1002');
-  const [payAmount, setPayAmount] = useState(600);
+  const [payChallanId, setPayChallanId] = useState(state.feeChallans[0]?.id || '');
+  const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<'Bank Transfer' | 'Bank Challan Deposit' | 'Cash Counter'>('Bank Transfer');
   const [payRefNo, setPayRefNo] = useState('');
   const [payNotes, setPayNotes] = useState('');
 
-  const [fineStudentId, setFineStudentId] = useState('usr-std-3');
+  const [fineStudentId, setFineStudentId] = useState(state.studentProfiles[0]?.userId || '');
   const [fineCategory, setFineCategory] = useState<'Late Fee' | 'Library Overdue' | 'Lab Equipment Damage'>('Late Fee');
-  const [fineAmount, setFineAmount] = useState(25);
+  const [fineAmount, setFineAmount] = useState(0);
   const [fineReason, setFineReason] = useState('');
-  const [fineDueDate, setFineDueDate] = useState('2026-11-15');
+  const [fineDueDate, setFineDueDate] = useState(() => getPakistanDate());
 
   // Modals
   const [printChallan, setPrintChallan] = useState<FeeChallan | null>(null);
@@ -394,6 +406,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               />
             </div>
             <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Gender</label>
+              <select
+                value={newGender}
+                onChange={(e) => setNewGender(e.target.value as typeof newGender)}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
+                required
+              >
+                <option value="">Select gender</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Blood Group</label>
+              <input
+                type="text"
+                value={newBloodGroup}
+                onChange={(e) => setNewBloodGroup(e.target.value)}
+                placeholder="Optional"
+                className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
+              />
+            </div>
+            <div>
               <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Phone Number
               </label>
@@ -499,15 +535,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     const totalClasses = state.classes.filter((c) => c.status === 'Active').length;
     const totalSubjects = state.subjects.filter((s) => s.status === 'Active').length;
 
-    const todayRecs = state.attendanceRecords.filter((r) => r.date === '2026-10-21');
+    const today = getPakistanDate();
+    const todayRecs = state.attendanceRecords.filter((r) => r.date === today);
     const todayAttStats = calculateAttendanceStats(
       todayRecs,
       state.schoolSettings.approvedLeaveCountsAsPresent
     );
 
-    const feesCollectedMonth = state.payments
-      .filter((p) => p.paymentDate.startsWith('2026-10'))
-      .reduce((s, p) => s + p.amount, 0);
+    const feesCollectedTotal = state.payments.reduce((sum, payment) => sum + payment.amount, 0);
 
     let outstandingBalance = 0;
     let totalNetBilled = 0;
@@ -537,7 +572,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
       totalSubjects,
       todayAttendancePct: todayAttStats.percentage,
       todayAttStats,
-      feesCollectedMonth,
+      feesCollectedTotal,
       outstandingBalance,
       totalNetBilled,
       outstandingFines,
@@ -579,45 +614,75 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
       const secs = state.sections.filter((s) => s.classId === cls.id).length;
       return { id: cls.id, name: cls.name, count, secs, capacity: cls.capacity };
     });
-
-    const baseDates = ['2026-10-16', '2026-10-19', '2026-10-20', '2026-10-21'];
-    const rawTrend = baseDates.map((d) => {
-      const recs = state.attendanceRecords.filter((r) => r.date === d);
-      const stats = calculateAttendanceStats(recs, state.schoolSettings.approvedLeaveCountsAsPresent);
-      return {
-        label: `Oct ${d.slice(8)}`,
-        fullDate: d,
-        pct: stats.percentage,
-        present: stats.present,
-        absent: stats.absent,
-        total: stats.totalDays,
-      };
+    const today = getPakistanDate();
+    const currentMonth = today.slice(0, 7);
+    const currentAcademicYear = state.academicYears.find((year) => year.isCurrent);
+    const weekStart = new Date(`${today}T00:00:00.000Z`);
+    weekStart.setUTCDate(weekStart.getUTCDate() - 6);
+    const weekStartDate = weekStart.toISOString().slice(0, 10);
+    const periodRecords = state.attendanceRecords.filter((record) => {
+      if (chartTimeframe === '7d') {
+        return record.date >= weekStartDate && record.date <= today;
+      }
+      if (chartTimeframe === 'month') {
+        return record.date.startsWith(currentMonth) && record.date <= today;
+      }
+      return Boolean(
+        currentAcademicYear &&
+          record.date >= currentAcademicYear.startDate &&
+          record.date <= currentAcademicYear.endDate &&
+          record.date <= today
+      );
     });
-
-    const chartPoints =
-      chartTimeframe === '7d'
-        ? [
-            { label: 'Oct 13', fullDate: '2026-10-13', pct: 93.8, present: 11, absent: 1, total: 12 },
-            { label: 'Oct 14', fullDate: '2026-10-14', pct: 95.2, present: 11, absent: 0, total: 12 },
-            { label: 'Oct 15', fullDate: '2026-10-15', pct: 91.7, present: 11, absent: 1, total: 12 },
-            ...rawTrend,
-          ]
-        : chartTimeframe === 'month'
-          ? [
-              { label: 'Week 1', fullDate: 'Oct 1–7', pct: 94.5, present: 56, absent: 3, total: 60 },
-              { label: 'Week 2', fullDate: 'Oct 8–14', pct: 93.2, present: 55, absent: 4, total: 60 },
-              { label: 'Week 3', fullDate: 'Oct 15–21', pct: rawTrend[rawTrend.length - 1]?.pct || 91.7, present: 44, absent: 4, total: 48 },
-            ]
-          : [
-              { label: 'Sep 2026', fullDate: 'September 2026', pct: 96.1, present: 230, absent: 9, total: 240 },
-              { label: 'Oct 2026', fullDate: 'October 2026', pct: dashboardMetrics.todayAttendancePct, present: 155, absent: 11, total: 168 },
-            ];
+    const attendanceByPeriod = new Map<string, typeof state.attendanceRecords>();
+    periodRecords.forEach((record) => {
+      const periodKey =
+        chartTimeframe === '7d'
+          ? record.date
+          : chartTimeframe === 'month'
+            ? `week-${Math.ceil(Number(record.date.slice(8, 10)) / 7)}`
+            : record.date.slice(0, 7);
+      attendanceByPeriod.set(periodKey, [...(attendanceByPeriod.get(periodKey) || []), record]);
+    });
+    const chartPoints = [...attendanceByPeriod.entries()]
+      .map(([periodKey, records]) => {
+        const firstDate = records
+          .map((record) => record.date)
+          .sort((a, b) => a.localeCompare(b))[0];
+        const stats = calculateAttendanceStats(
+          records,
+          state.schoolSettings.approvedLeaveCountsAsPresent
+        );
+        const label =
+          chartTimeframe === '7d'
+            ? new Intl.DateTimeFormat('en-PK', {
+                day: '2-digit',
+                month: 'short',
+                timeZone: 'Asia/Karachi',
+              }).format(new Date(`${firstDate}T00:00:00.000Z`))
+            : chartTimeframe === 'month'
+              ? `Week ${periodKey.slice(5)}`
+              : new Intl.DateTimeFormat('en-PK', {
+                  month: 'short',
+                  year: 'numeric',
+                  timeZone: 'Asia/Karachi',
+                }).format(new Date(`${firstDate}T00:00:00.000Z`));
+        return {
+          label,
+          fullDate: firstDate,
+          pct: stats.percentage,
+          present: stats.present,
+          absent: stats.absent,
+          total: stats.totalDays,
+        };
+      })
+      .sort((a, b) => a.fullDate.localeCompare(b.fullDate));
 
     const collectionPct =
       dashboardMetrics.totalNetBilled > 0
         ? Math.min(
             100,
-            Math.round((dashboardMetrics.feesCollectedMonth / dashboardMetrics.totalNetBilled) * 100)
+            Math.round((dashboardMetrics.feesCollectedTotal / dashboardMetrics.totalNetBilled) * 100)
           )
         : 0;
 
@@ -627,7 +692,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
         <div className="ui-panel workspace-banner p-5 sm:p-7 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
             <div className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-              Academic Session {state.academicYears.find((y) => y.isCurrent)?.name || '2026–2027'} ·{' '}
+              Academic Session {state.academicYears.find((y) => y.isCurrent)?.name || 'No session configured'} ·{' '}
               {state.schoolSettings.name}
             </div>
             <h1 className="ui-page-title mt-0.5">
@@ -702,7 +767,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               {dashboardMetrics.totalStudents}
             </div>
             <div className="text-[11px] text-blue-200 mt-1">
-              100% active across {state.sections.length} sections
+              {dashboardMetrics.totalStudents
+                ? `Across ${state.sections.length} sections`
+                : 'No students registered yet'}
             </div>
           </div>
 
@@ -728,7 +795,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               {dashboardMetrics.todayAttendancePct}%
             </div>
             <div className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1">
-              {dashboardMetrics.todayAttStats.present} present · {dashboardMetrics.todayAttStats.absent} absent
+              {dashboardMetrics.todayAttStats.totalDays
+                ? `${dashboardMetrics.todayAttStats.present} present · ${dashboardMetrics.todayAttStats.absent} absent`
+                : 'No attendance records today'}
             </div>
           </div>
 
@@ -738,10 +807,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               <DollarSign className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-2xl font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-2.5 tabular-nums">
-              ${dashboardMetrics.feesCollectedMonth.toLocaleString('en-US')}
+              {formatPKR(dashboardMetrics.feesCollectedTotal)}
             </div>
             <div className="text-[11px] text-[#64748B] mt-1">
-              {collectionPct}% of Oct billing cycle
+              {collectionPct}% of billed fees
             </div>
           </div>
 
@@ -751,10 +820,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               <AlertTriangle className="w-4 h-4 text-amber-600" />
             </div>
             <div className="text-2xl font-mono font-bold text-[#0F172A] dark:text-white mt-2.5 tabular-nums">
-              ${dashboardMetrics.outstandingBalance.toLocaleString('en-US')}
+              {formatPKR(dashboardMetrics.outstandingBalance)}
             </div>
             <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
-              {dashboardMetrics.overdueChallansCount} overdue · ${dashboardMetrics.outstandingFines} fines
+              {dashboardMetrics.overdueChallansCount} overdue · {formatPKR(dashboardMetrics.outstandingFines)} fines
             </div>
           </div>
 
@@ -767,7 +836,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               {dashboardMetrics.totalClasses}
             </div>
             <div className="text-[11px] text-[#64748B] mt-1">
-              {dashboardMetrics.totalSubjects} subjects · Grades 9–12
+              {dashboardMetrics.totalSubjects} active subjects
             </div>
           </div>
         </div>
@@ -787,9 +856,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </div>
               <div className="flex items-center gap-1 p-1 bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-xs">
                 {[
-                  { id: '7d', label: 'Last 7 Sessions' },
-                  { id: 'month', label: 'October 2026' },
-                  { id: 'term', label: 'Fall Term' },
+                  { id: '7d', label: 'Last 7 days' },
+                  { id: 'month', label: 'This month' },
+                  { id: 'term', label: 'Academic year' },
                 ].map((tf) => (
                   <button
                     key={tf.id}
@@ -807,6 +876,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
             </div>
 
             {/* Interactive SVG Area/Line + Bar Chart */}
+            {chartPoints.length === 0 ? (
+              <p className="py-12 text-center text-xs text-[#64748B]">
+                No attendance records available for this period.
+              </p>
+            ) : (
             <div className="relative pt-2">
               <svg
                 viewBox="0 0 640 210"
@@ -930,6 +1004,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </div>
               )}
             </div>
+            )}
 
             {/* Bottom Summary Legend */}
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
@@ -938,7 +1013,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   <span className="w-2.5 h-2.5 rounded-xs bg-[#1e5b48]" />
                   <span>Daily Attendance Rate (%)</span>
                 </span>
-                <span>Target Threshold: 90.0%</span>
               </div>
               <button
                 onClick={() => setActiveTab('attendance')}
@@ -959,7 +1033,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     Fee Collection vs Outstanding
                   </h2>
                   <p className="text-xs text-[#64748B]">
-                    October 2026 Tuition &amp; Institutional Billing
+                    Based on recorded fee challans
                   </p>
                 </div>
                 <span className="font-mono text-xs font-bold text-[#1e5b48]">
@@ -971,12 +1045,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <div
                   className="h-full bg-emerald-600 transition-all"
                   style={{ width: `${collectionPct}%` }}
-                  title={`Collected: $${dashboardMetrics.feesCollectedMonth}`}
+                  title={`Collected: ${formatPKR(dashboardMetrics.feesCollectedTotal)}`}
                 />
                 <div
                   className="h-full bg-amber-500 transition-all"
                   style={{ width: `${100 - collectionPct}%` }}
-                  title={`Outstanding: $${dashboardMetrics.outstandingBalance}`}
+                  title={`Outstanding: ${formatPKR(dashboardMetrics.outstandingBalance)}`}
                 />
               </div>
 
@@ -984,19 +1058,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <div className="p-2.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60">
                   <div className="text-[11px] text-[#64748B]">Net Billed</div>
                   <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                    ${dashboardMetrics.totalNetBilled.toLocaleString('en-US')}
+                    {formatPKR(dashboardMetrics.totalNetBilled)}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60">
                   <div className="text-[11px] text-[#64748B]">Collected</div>
                   <div className="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
-                    ${dashboardMetrics.feesCollectedMonth.toLocaleString('en-US')}
+                    {formatPKR(dashboardMetrics.feesCollectedTotal)}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#F6F8FC] dark:bg-slate-800/60">
                   <div className="text-[11px] text-[#64748B]">Outstanding</div>
                   <div className="font-mono font-bold text-amber-700 dark:text-amber-400 mt-0.5 tabular-nums">
-                    ${dashboardMetrics.outstandingBalance.toLocaleString('en-US')}
+                    {formatPKR(dashboardMetrics.outstandingBalance)}
                   </div>
                 </div>
               </div>
@@ -1090,7 +1164,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     Overdue Fee Bills ({dashboardMetrics.overdueChallansCount})
                   </div>
                   <div className="text-red-800 dark:text-red-300/90 mt-0.5">
-                    Noah Okafor has an overdue October fee bill ($1,800.00).
+                    Hamza Qureshi has an overdue October fee bill (Rs. 1,800.00).
                   </div>
                 </div>
                 <button
@@ -1110,7 +1184,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     Low Attendance Alert (&lt; 85%)
                   </div>
                   <div className="text-[#64748B] dark:text-slate-400 mt-0.5">
-                    Noah Okafor (Grade 10-A) is below minimum attendance.
+                    Hamza Qureshi (Grade 10-A) is below minimum attendance.
                   </div>
                 </div>
                 <button
@@ -1272,6 +1346,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
       />
     );
   }
+  if (activeTab === 'create-student') {
+    return <UserAccountManagement initialRole="Student" />;
+  }
+  if (activeTab === 'create-teacher') {
+    return <UserAccountManagement initialRole="Teacher" />;
+  }
+  if (activeTab === 'teachers') {
+    return <UserAccountManagement initialRole="Teacher" autoOpenCreate={false} />;
+  }
 
   if (activeTab === 'users-legacy') {
     const filteredStudents = state.studentProfiles
@@ -1387,6 +1470,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   sectionId: newSectionId,
                   dateOfBirth: newDob,
                   gender: newGender,
+                  bloodGroup: newBloodGroup,
                   guardianName: newGuardianName,
                   guardianRelation: newGuardianRelation,
                   guardianPhone: newGuardianPhone,
@@ -2107,7 +2191,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   type="text"
                   value={newFullName}
                   onChange={(e) => setNewFullName(e.target.value)}
-                  placeholder="e.g. Oliver Sterling"
+                  placeholder="Enter full name"
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                   required
                 />
@@ -2131,7 +2215,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   type="text"
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="oliver.sterling"
+                  placeholder="Choose a username"
                   className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                   required
                 />
@@ -2142,7 +2226,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   type="text"
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="+1 (917) 555-0499"
+                  placeholder="03XX-XXXXXXX"
                   className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                 />
               </div>
@@ -2169,6 +2253,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     value={newDob}
                     onChange={(e) => setNewDob(e.target.value)}
                     className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
+                    required
                   />
                 </div>
                 <div>
@@ -2179,10 +2264,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       const cid = e.target.value;
                       setNewClassId(cid);
                       const firstSec = state.sections.find((s) => s.classId === cid);
-                      if (firstSec) setNewSectionId(firstSec.id);
+                      setNewSectionId(firstSec?.id || '');
                     }}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
+                    required
                   >
+                    <option value="">Select a class</option>
                     {state.classes.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -2196,7 +2283,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     value={newSectionId}
                     onChange={(e) => setNewSectionId(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
+                    required
                   >
+                    <option value="">Select a section</option>
                     {state.sections
                       .filter((s) => s.classId === newClassId)
                       .map((s) => (
@@ -2223,7 +2312,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     type="text"
                     value={newGuardianPhone}
                     onChange={(e) => setNewGuardianPhone(e.target.value)}
-                    placeholder="+1 (212) 555-0899"
+                    placeholder="03XX-XXXXXXX"
                     className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl"
                     required
                   />
@@ -2418,8 +2507,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       name: newClassName,
                       gradeLevel: newClassGrade,
                       roomNumber: newClassRoom,
-                      sectionName: 'Section A',
-                      classTeacherId: 'usr-tch-1',
                     },
                     'Class Created'
                   );
@@ -2444,9 +2531,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Grade Level</label>
                     <input
                       type="number"
+                      min={1}
                       value={newClassGrade}
                       onChange={(e) => setNewClassGrade(Number(e.target.value))}
                       className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                      required
                     />
                   </div>
                   <div>
@@ -2476,7 +2565,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       classId: newSecClassId,
                       name: newSecName,
                       classTeacherId: newSecTeacherId,
-                      room: 'Room C-205',
+                      room: '',
                     },
                     'Section Added'
                   );
@@ -2490,7 +2579,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     value={newSecClassId}
                     onChange={(e) => setNewSecClassId(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                    required
                   >
+                    <option value="">Select a class</option>
                     {state.classes.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -2507,6 +2598,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                     required
                   />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Class Teacher</label>
+                  <select
+                    value={newSecTeacherId}
+                    onChange={(e) => setNewSecTeacherId(e.target.value)}
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                  >
+                    <option value="">Unassigned</option>
+                    {state.users
+                      .filter((user) => user.role === 'Teacher')
+                      .map((user) => (
+                        <option key={user.id} value={user.id}>{user.fullName}</option>
+                      ))}
+                  </select>
                 </div>
                 <button
                   type="submit"
@@ -2533,7 +2639,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {state.subjects.map((sub) => (
+                  {state.subjects.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                        No subjects created yet.
+                      </td>
+                    </tr>
+                  ) : state.subjects.map((sub) => (
                     <tr key={sub.id}>
                       <td className="py-3 px-4 font-mono font-semibold">{sub.code}</td>
                       <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">{sub.name}</td>
@@ -2558,13 +2670,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     name: newSubName,
                     department: newSubDept,
                     maxMarks: newSubMax,
-                    passMarks: Math.round(newSubMax * 0.4),
+                    passMarks: newSubPass,
                   },
                   'Subject Added'
                 );
                 if (res.ok) {
                   setNewSubCode('');
                   setNewSubName('');
+                  setNewSubMax(0);
+                  setNewSubPass(0);
                 }
               }}
               className="lg:col-span-4 bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs h-fit"
@@ -2600,6 +2714,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   onChange={(e) => setNewSubDept(e.target.value)}
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Maximum Marks</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newSubMax}
+                    onChange={(e) => setNewSubMax(Number(e.target.value))}
+                    className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Pass Marks</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={newSubMax}
+                    value={newSubPass}
+                    onChange={(e) => setNewSubPass(Number(e.target.value))}
+                    className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
+                    required
+                  />
+                </div>
               </div>
               <button
                 type="submit"
@@ -2868,7 +3007,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
         {attSubTab === 'mark' && (() => {
           const activeSecId =
-            attSectionFilter === 'ALL' ? state.sections[0]?.id || 'sec-10a' : attSectionFilter;
+            attSectionFilter === 'ALL' ? state.sections[0]?.id || '' : attSectionFilter;
           const activeSec = state.sections.find((s) => s.id === activeSecId);
           const activeCls = state.classes.find((c) => c.id === activeSec?.classId);
           const roster = state.studentProfiles.filter((sp) => sp.sectionId === activeSecId);
@@ -3364,13 +3503,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                           {c.feePeriod} · <span className="font-mono text-slate-400">{c.dueDate}</span>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          ${sum.netPayable.toFixed(2)}
+                          {formatPKR(sum.netPayable)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                          ${sum.amountPaid.toFixed(2)}
+                          {formatPKR(sum.amountPaid)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
-                          ${sum.remainingBalance.toFixed(2)}
+                          {formatPKR(sum.remainingBalance)}
                         </td>
                         <td className="py-2.5 px-3">
                           <StatusIndicator status={sum.computedStatus} />
@@ -3507,7 +3646,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block font-medium mb-1">Concession ($)</label>
+                <label className="block font-medium mb-1">Concession (PKR)</label>
                 <input
                   type="number"
                   min={0}
@@ -3563,7 +3702,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       </td>
                       <td className="py-2.5 px-4 font-mono text-slate-500">{p.referenceNo}</td>
                       <td className="py-2.5 px-4 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                        ${p.amount.toFixed(2)}
+                        {formatPKR(p.amount)}
                       </td>
                     </tr>
                   );
@@ -3580,7 +3719,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 {
                   challanId: payChallanId,
                   amount: payAmount,
-                  paymentDate: '2026-10-21',
+                  paymentDate: getPakistanDate(),
                   method: payMethod,
                   referenceNo: payRefNo,
                   notes: payNotes,
@@ -3622,7 +3761,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     const sum = calculateChallanSummary(c, state.payments, state.fines);
                     return (
                       <option key={c.id} value={c.id}>
-                        {c.challanNo} — {u?.fullName} (Balance: ${sum.remainingBalance.toFixed(2)})
+                        {c.challanNo} — {u?.fullName} (Balance: {formatPKR(sum.remainingBalance)})
                       </option>
                     );
                   })}
@@ -3630,7 +3769,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-medium mb-1">Amount Received ($)</label>
+                <label className="block font-medium mb-1">Amount Received (PKR)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -3697,7 +3836,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                         <div className="font-semibold">{f.category}</div>
                         <div className="text-slate-500">{f.reason}</div>
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono font-bold">${f.amount.toFixed(2)}</td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold">{formatPKR(f.amount)}</td>
                       <td className="py-2.5 px-4">
                         <StatusIndicator status={f.status} />
                       </td>
@@ -3774,7 +3913,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </select>
               </div>
               <div>
-                <label className="block font-medium mb-1">Amount ($)</label>
+                <label className="block font-medium mb-1">Amount (PKR)</label>
                 <input
                   type="number"
                   min={1}
@@ -3819,15 +3958,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">{fs.name}</h3>
                   <span className="font-mono font-bold text-[#1e5b48] dark:text-blue-400">
-                    ${total.toFixed(2)} / {fs.frequency}
+                    {formatPKR(total)} / {fs.frequency}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-slate-600 dark:text-slate-400 font-mono">
-                  <div>Tuition: ${fs.tuitionFee}</div>
-                  <div>Lab Fee: ${fs.laboratoryFee}</div>
-                  <div>Library: ${fs.libraryFee}</div>
-                  <div>Technology: ${fs.technologyFee}</div>
-                  <div>Sports: ${fs.sportsFee}</div>
+                  <div>Tuition: {formatPKR(fs.tuitionFee)}</div>
+                  <div>Lab Fee: {formatPKR(fs.laboratoryFee)}</div>
+                  <div>Library: {formatPKR(fs.libraryFee)}</div>
+                  <div>Technology: {formatPKR(fs.technologyFee)}</div>
+                  <div>Sports: {formatPKR(fs.sportsFee)}</div>
                 </div>
               </div>
             );

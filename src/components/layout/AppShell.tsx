@@ -21,6 +21,38 @@ import { Sidebar, getRoleNavigationItems } from './Sidebar.tsx';
 import { AdminPortal } from '../portals/AdminPortal.tsx';
 import { TeacherPortal } from '../portals/TeacherPortal.tsx';
 import { StudentPortal } from '../portals/StudentPortal.tsx';
+import {
+  AccountProfile,
+  AdminDashboard,
+  StudentDashboard,
+  TeacherDashboard,
+} from '../portals/RoleDashboards.tsx';
+import { ADMIN_ACCESS_MODULES, User } from '../../types/erp.ts';
+import {
+  canAccessAdminModule,
+  getAdminModuleAccessLevel,
+  isFullAccessAdmin,
+} from '../../utils/adminPermissions.ts';
+
+function isAdminTabAllowed(
+  tab: string,
+  user: User | null
+): boolean {
+  if (user?.role !== 'Admin') return true;
+  if (tab === 'create-student') {
+    return canAccessAdminModule(user, 'users', 'manage') &&
+      canAccessAdminModule(user, 'student-profiles', 'manage');
+  }
+  if (tab === 'create-teacher') {
+    return canAccessAdminModule(user, 'users', 'manage') &&
+      canAccessAdminModule(user, 'teachers', 'manage');
+  }
+  if (tab === 'finance' || tab === 'feedback' || tab === 'reports' || tab === 'audit' || tab === 'users-legacy') {
+    return isFullAccessAdmin(user);
+  }
+  const module = ADMIN_ACCESS_MODULES.find(({ id }) => id === tab);
+  return module ? canAccessAdminModule(user, module.id) : isFullAccessAdmin(user);
+}
 
 export const AppShell: React.FC = () => {
   const {
@@ -67,11 +99,40 @@ export const AppShell: React.FC = () => {
       getRoleNavigationItems(currentUser?.role || 'Student', {
         unreadNotifications: unreadNotifCount,
         openFeedback: openFeedbackCount,
-      }).filter((item) => item.id !== 'fee-collection' || state.schoolSettings.teacherFeeCollectionEnabled),
-    [currentUser?.role, unreadNotifCount, openFeedbackCount, state.schoolSettings.teacherFeeCollectionEnabled]
+      })
+        .filter((item) => item.id !== 'fee-collection' || state.schoolSettings.teacherFeeCollectionEnabled)
+        .filter((item) =>
+          currentUser?.role !== 'Admin' ||
+          ADMIN_ACCESS_MODULES.some(({ id }) => id === item.id && canAccessAdminModule(currentUser, id))
+        ),
+    [currentUser, unreadNotifCount, openFeedbackCount, state.schoolSettings.teacherFeeCollectionEnabled]
   );
 
-  const activeNavObj = navItems.find((n) => n.id === activeTab) || navItems[0];
+  const safeActiveTab = currentUser?.role === 'Admin' && !isAdminTabAllowed(activeTab, currentUser)
+    ? navItems[0]?.id || ''
+    : activeTab;
+  const activeAdminModule = ADMIN_ACCESS_MODULES.find(({ id }) => id === safeActiveTab);
+  const activeAdminTabIsReadOnly = Boolean(
+    currentUser?.role === 'Admin' &&
+    activeAdminModule &&
+    getAdminModuleAccessLevel(currentUser, activeAdminModule.id) === 'view'
+  );
+  const disableAdminInteractions =
+    activeAdminTabIsReadOnly && safeActiveTab !== 'notifications';
+  const showNotifications = currentUser?.role !== 'Admin' ||
+    canAccessAdminModule(currentUser, 'notifications');
+
+  useEffect(() => {
+    if (safeActiveTab !== activeTab) setActiveTab(safeActiveTab);
+  }, [safeActiveTab, activeTab]);
+
+  const activeNavObj =
+    navItems.find((n) => n.id === safeActiveTab) ||
+    (safeActiveTab === 'create-student'
+      ? { label: 'Add Student' }
+      : safeActiveTab === 'create-teacher'
+        ? { label: 'Add Teacher' }
+        : navItems[0]);
 
   // Keyboard shortcut Cmd+K / Ctrl+K to activate global search
   useEffect(() => {
@@ -119,7 +180,15 @@ export const AppShell: React.FC = () => {
           results.push({
             label: `${u?.fullName} (${sp.admissionNo})`,
             sub: 'Student Record',
-            tab: currentUser.role === 'Admin' ? 'student-profiles' : 'my-classes',
+            tab: currentUser.role === 'Admin'
+              ? canAccessAdminModule(currentUser, 'student-profiles')
+                ? 'student-profiles'
+                : canAccessAdminModule(currentUser, 'attendance')
+                  ? 'attendance'
+                  : canAccessAdminModule(currentUser, 'exams')
+                    ? 'exams'
+                    : 'overview'
+              : 'my-classes',
           });
         }
       });
@@ -136,7 +205,11 @@ export const AppShell: React.FC = () => {
           results.push({
             label: `${u?.fullName} (${tp.employeeId})`,
             sub: `Faculty · ${tp.department}`,
-            tab: 'users',
+            tab: canAccessAdminModule(currentUser, 'users')
+              ? 'users'
+              : canAccessAdminModule(currentUser, 'teachers')
+                ? 'teachers'
+                : 'academics',
           });
         }
       });
@@ -149,7 +222,13 @@ export const AppShell: React.FC = () => {
           sub: 'Academic Class',
           tab:
             currentUser?.role === 'Admin'
-              ? 'academics'
+              ? canAccessAdminModule(currentUser, 'academics')
+                ? 'academics'
+                : canAccessAdminModule(currentUser, 'attendance')
+                  ? 'attendance'
+                  : canAccessAdminModule(currentUser, 'exams')
+                    ? 'exams'
+                    : 'overview'
               : currentUser?.role === 'Teacher'
                 ? 'my-classes'
                 : 'overview',
@@ -170,15 +249,6 @@ export const AppShell: React.FC = () => {
     return results.slice(0, 8);
   }, [globalSearch, navItems, state, currentUser]);
 
-  const currentAcademicYear =
-    state.academicYears.find((y) => y.isCurrent) || state.academicYears[0];
-
-  const handleAcademicYearChange = async (yearId: string) => {
-    if (currentUser?.role === 'Admin') {
-      await mutate('SET_CURRENT_ACADEMIC_YEAR', { yearId });
-    }
-  };
-
   const recentNotifications = useMemo(
     () =>
       state.notifications
@@ -194,11 +264,8 @@ export const AppShell: React.FC = () => {
         userRole={currentUser?.role || 'Student'}
         userFullName={currentUser?.fullName || 'User'}
         userEmail={currentUser?.email || ''}
-        academicYears={state.academicYears}
-        currentAcademicYear={currentAcademicYear}
-        onAcademicYearChange={handleAcademicYearChange}
         navItems={navItems}
-        activeTab={activeTab}
+        activeTab={safeActiveTab}
         onSelectTab={setActiveTab}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -337,7 +404,7 @@ export const AppShell: React.FC = () => {
             </button>
 
             {/* Notifications Dropdown */}
-            <div className="relative">
+            {showNotifications && <div className="relative">
               <button
                 onClick={() => {
                   setNotifPopoverOpen(!notifPopoverOpen);
@@ -362,7 +429,7 @@ export const AppShell: React.FC = () => {
                     </span>
                     <button
                       onClick={() => {
-                        mutate('MARK_ALL_NOTIFICATIONS_READ', {});
+                        mutate('MARK_NOTIFICATIONS_READ', {});
                       }}
                       className="text-[11px] font-semibold text-[#1e5b48] hover:underline cursor-pointer"
                     >
@@ -379,7 +446,7 @@ export const AppShell: React.FC = () => {
                         <button
                           key={n.id}
                           onClick={() => {
-                            mutate('MARK_NOTIFICATION_READ', { notificationId: n.id });
+                            mutate('MARK_NOTIFICATIONS_READ', { notificationId: n.id });
                             setNotifPopoverOpen(false);
                             setActiveTab('notifications');
                           }}
@@ -415,7 +482,7 @@ export const AppShell: React.FC = () => {
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
 
             <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
 
@@ -450,17 +517,19 @@ export const AppShell: React.FC = () => {
                       {currentUser?.email}
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      setActiveTab(currentUser?.role === 'Student' ? 'settings' : 'security');
-                    }}
-                    className="w-full text-left px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <Lock className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Password &amp; Security</span>
-                  </button>
-                  {currentUser?.role === 'Admin' && (
+                  {(currentUser?.role !== 'Admin' || canAccessAdminModule(currentUser, 'security')) && (
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setActiveTab(currentUser?.role === 'Student' ? 'settings' : 'security');
+                      }}
+                      className="w-full text-left px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Password &amp; Security</span>
+                    </button>
+                  )}
+                  {currentUser?.role === 'Admin' && canAccessAdminModule(currentUser, 'school-settings') && (
                     <button
                       onClick={() => {
                         setProfileMenuOpen(false);
@@ -493,25 +562,72 @@ export const AppShell: React.FC = () => {
         <main className="ui-page flex-1 p-3 sm:p-5 lg:p-8">
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${currentUser?.role || 'guest'}-${activeTab}`}
+              key={`${currentUser?.role || 'guest'}-${safeActiveTab}`}
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
             >
-              {activeTab !== 'overview' && (
+              {safeActiveTab !== 'overview' && (
                 <div className="mb-5">
                   <h1 className="ui-page-title">{activeNavObj?.label}</h1>
                 </div>
               )}
-              {currentUser?.role === 'Admin' && (
-                <AdminPortal activeTab={activeTab} setActiveTab={setActiveTab} />
+              {safeActiveTab === 'overview' && currentUser?.role === 'Admin' && (
+                <AdminDashboard setActiveTab={setActiveTab} />
               )}
-              {currentUser?.role === 'Teacher' && (
-                <TeacherPortal activeTab={activeTab} setActiveTab={setActiveTab} />
+              {safeActiveTab === 'overview' && currentUser?.role === 'Teacher' && (
+                <TeacherDashboard setActiveTab={setActiveTab} />
               )}
-              {currentUser?.role === 'Student' && (
-                <StudentPortal activeTab={activeTab} setActiveTab={setActiveTab} />
+              {safeActiveTab === 'overview' && currentUser?.role === 'Student' && (
+                <StudentDashboard setActiveTab={setActiveTab} />
+              )}
+              {safeActiveTab === 'profile' && currentUser?.role !== 'Student' && (
+                <>
+                  {activeAdminTabIsReadOnly && (
+                    <p role="status" className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
+                      This module is available in view-only mode.
+                    </p>
+                  )}
+                  <div
+                    inert={disableAdminInteractions}
+                    aria-disabled={disableAdminInteractions}
+                    className={disableAdminInteractions
+                      ? '[&_button]:cursor-not-allowed [&_button]:opacity-60 [&_input]:cursor-not-allowed [&_select]:cursor-not-allowed [&_textarea]:cursor-not-allowed'
+                      : undefined}
+                  >
+                    <AccountProfile />
+                  </div>
+                </>
+              )}
+              {safeActiveTab !== 'overview' && currentUser?.role === 'Admin' && (
+                <>
+                  {activeAdminTabIsReadOnly && (
+                    <p role="status" className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
+                      This module is available in view-only mode.
+                    </p>
+                  )}
+                  <div
+                    inert={disableAdminInteractions}
+                    aria-disabled={disableAdminInteractions}
+                    className={disableAdminInteractions
+                      ? '[&_button]:cursor-not-allowed [&_button]:opacity-60 [&_input]:cursor-not-allowed [&_select]:cursor-not-allowed [&_textarea]:cursor-not-allowed'
+                      : undefined}
+                  >
+                    <AdminPortal activeTab={safeActiveTab} setActiveTab={setActiveTab} />
+                  </div>
+                </>
+              )}
+              {safeActiveTab !== 'overview' && currentUser?.role === 'Teacher' && (
+                <TeacherPortal activeTab={safeActiveTab} setActiveTab={setActiveTab} />
+              )}
+              {safeActiveTab !== 'overview' && currentUser?.role === 'Student' && (
+                <StudentPortal activeTab={safeActiveTab} setActiveTab={setActiveTab} />
+              )}
+              {currentUser?.role === 'Admin' && !safeActiveTab && (
+                <section role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                  No Admin modules are assigned to this account. Contact a full-access administrator.
+                </section>
               )}
             </motion.div>
           </AnimatePresence>

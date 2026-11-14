@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import { SchoolLogo } from '../ui/SchoolLogo.tsx';
+import { Role } from '../../types/erp.ts';
 
 interface AuthScreenProps {
   onBackToHome?: () => void;
@@ -37,6 +38,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [selectedRole, setSelectedRole] = useState<Role | ''>('');
   const [fullName, setFullName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupUsername, setSignupUsername] = useState('');
@@ -59,12 +61,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     setError(null);
     setSuccessMsg(null);
     clearSessionExpired();
-    if (!identifier.trim() || !password) {
-      setError('Please enter your institutional email/username and password.');
+    if (!selectedRole || !identifier.trim() || !password) {
+      setError('Please select a module and enter your institutional email/username and password.');
       return;
     }
     setSubmitting(true);
-    const res = await login(identifier.trim(), password, rememberMe);
+    const res = await login(identifier.trim(), password, rememberMe, selectedRole);
     setSubmitting(false);
     if (!res.ok) {
       setError(res.error || 'Authentication failed.');
@@ -90,6 +92,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
     }
     setIdentifier(signupUsername);
     setPassword(signupPassword);
+    setSelectedRole('Student');
     setMode('login');
     setSuccessMsg('Account created successfully. Sign in with your new credentials.');
   };
@@ -207,6 +210,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome }) => {
                 </h2>
                 <p className="portal-form-intro">
                   Sign in with your school email or username.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-role"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Choose module
+                </label>
+                <select
+                  id="login-role"
+                  value={selectedRole}
+                  onChange={(e) => setSelectedRole(e.target.value as Role | '')}
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
+                  required
+                >
+                  <option value="">Select a module</option>
+                  <option value="Admin">Admin Dashboard</option>
+                  <option value="Teacher">Teacher Dashboard</option>
+                  <option value="Student">Student Dashboard</option>
+                </select>
+                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Sign in with an account assigned to the selected module.
                 </p>
               </div>
 

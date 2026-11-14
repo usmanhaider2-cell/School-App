@@ -6,6 +6,7 @@ import {
   calculateGrade,
 } from '../../types/erp.ts';
 import { PrintableReportCardModal } from '../ui/PrintDocuments.tsx';
+import { getPakistanDate } from '../../utils/localization.ts';
 
 type ExamSection = 'overview' | 'performance' | 'assessments' | 'reports';
 
@@ -38,23 +39,16 @@ export const AdminExamsResults: React.FC = () => {
   const [reportClass, setReportClass] = useState('all');
   const [reportStudentId, setReportStudentId] = useState<string | null>(null);
   const [createAssessment, setCreateAssessment] = useState(false);
-  const initialExamClassId = state.classes.some((item) => item.id === 'cls-10')
-    ? 'cls-10'
-    : state.classes[0]?.id || '';
-  const initialExamSectionId = state.sections.some(
-    (item) => item.id === 'sec-10a' && item.classId === initialExamClassId
-  )
-    ? 'sec-10a'
-    : state.sections.find((item) => item.classId === initialExamClassId)?.id || '';
+  const initialExamClassId = state.classes[0]?.id || '';
+  const initialExamSectionId =
+    state.sections.find((item) => item.classId === initialExamClassId)?.id || '';
   const [examTitle, setExamTitle] = useState('');
   const [examType, setExamType] = useState<AssessmentType>('Midterm Exam');
   const [examClassId, setExamClassId] = useState(initialExamClassId);
   const [examSectionId, setExamSectionId] = useState(initialExamSectionId);
-  const [examSubjectId, setExamSubjectId] = useState(
-    state.subjects.some((item) => item.id === 'sub-math') ? 'sub-math' : state.subjects[0]?.id || ''
-  );
-  const [examMaxMarks, setExamMaxMarks] = useState(100);
-  const [examDate, setExamDate] = useState('2026-11-10');
+  const [examSubjectId, setExamSubjectId] = useState(state.subjects[0]?.id || '');
+  const [examMaxMarks, setExamMaxMarks] = useState(0);
+  const [examDate, setExamDate] = useState(() => getPakistanDate());
 
   const currentYearId = state.schoolSettings.currentAcademicYearId;
   const currentYear = state.academicYears.find((year) => year.id === currentYearId);
@@ -615,7 +609,7 @@ export const AdminExamsResults: React.FC = () => {
               >
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 sm:col-span-2 xl:col-span-3">
                   Assessment name
-                  <input className={inputClass} value={examTitle} onChange={(event) => setExamTitle(event.target.value)} required placeholder="e.g. Fall Midterm — Mathematics" />
+                  <input className={inputClass} value={examTitle} onChange={(event) => setExamTitle(event.target.value)} required placeholder="e.g. Term 1 Midterm — Mathematics" />
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Type
                   <select className={inputClass} value={examType} onChange={(event) => setExamType(event.target.value as AssessmentType)}>

@@ -5,9 +5,14 @@ Install dependencies with `npm install`.
 ## Local demo
 
 Run `npm run dev` and open [the portal](http://127.0.0.1:3002/portal).
-Use an existing sample account such as `admin@northstar.edu` with the password
-`Northstar@2026`, or create a student account using the sign-up link.
-The demo listens on localhost, uses sample data, and resets changes when restarted.
+Sign in with an existing school account. The local demo reads the configured
+database and keeps changes in memory; changes reset when the server restarts.
+
+Full-access administrators can use **User Accounts** to create or update other
+administrator accounts. Each module can be set to **View** or **Manage**;
+unselected modules are unavailable. Only a full-access administrator can grant
+or change administrator permissions. Access is enforced by the server, and
+changing an administrator's permissions closes that account's active sessions.
 
 ## School database
 

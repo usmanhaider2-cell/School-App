@@ -40,6 +40,11 @@ import {
   PrintableReportCardModal,
   StatusIndicator,
 } from '../ui/PrintDocuments.tsx';
+import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
+import {
+  canAccessAdminModule,
+  isFullAccessAdmin,
+} from '../../utils/adminPermissions.ts';
 
 interface SecondaryProps {
   activeTab: string;
@@ -53,6 +58,15 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   setSelectedStudentId,
 }) => {
   const { state, currentUser, mutate, changePassword, exportCSV } = useERP();
+  const canViewAttendance = canAccessAdminModule(currentUser, 'attendance');
+  const canViewExams = canAccessAdminModule(currentUser, 'exams');
+  const hasFullAdminAccess = isFullAccessAdmin(currentUser);
+  const studentRecordTabs = [
+    ...(canViewAttendance ? [{ id: 'attendance' as const, label: 'Attendance', Icon: CalendarDays }] : []),
+    ...(canViewExams ? [{ id: 'results' as const, label: 'Examination results', Icon: Award }] : []),
+    ...(hasFullAdminAccess ? [{ id: 'finance' as const, label: 'Fees & payments', Icon: WalletCards }] : []),
+    ...(hasFullAdminAccess ? [{ id: 'feedback' as const, label: 'Submitted feedback', Icon: MessageSquareText }] : []),
+  ];
 
   // Modal states for printing from Student Profile or Reports
   const [printChallan, setPrintChallan] = useState<FeeChallan | null>(null);
@@ -112,9 +126,9 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   const [annTitle, setAnnTitle] = useState('');
   const [annMessage, setAnnMessage] = useState('');
   const [annAudience, setAnnAudience] = useState<'All' | 'Teachers' | 'Students' | 'Class'>('All');
-  const [annClassId, setAnnClassId] = useState(state.classes[0]?.id || 'cls-10');
+  const [annClassId, setAnnClassId] = useState(state.classes[0]?.id || '');
   const [annPinned, setAnnPinned] = useState(false);
-  const [annExpiry, setAnnExpiry] = useState('2026-11-30');
+  const [annExpiry, setAnnExpiry] = useState(() => getPakistanDate(16));
 
   // School settings form state
   const [schoolForm, setSchoolForm] = useState(state.schoolSettings);
@@ -204,13 +218,15 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
             </div>
             {sp && studentUser && (
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowReportCardForStudent(sp.userId)}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer whitespace-nowrap"
-                >
-                  <Printer className="w-4 h-4" />
-                  Report card
-                </button>
+                {canViewExams && (
+                  <button
+                    onClick={() => setShowReportCardForStudent(sp.userId)}
+                    className="inline-flex min-h-10 items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Report card
+                  </button>
+                )}
                 <div className="relative" ref={studentActionsRef}>
                   <button
                     type="button"
@@ -251,12 +267,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                       <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
                         Student records
                       </div>
-                      {[
-                        { id: 'attendance', label: 'Attendance', Icon: CalendarDays },
-                        { id: 'results', label: 'Examination results', Icon: Award },
-                        { id: 'finance', label: 'Fees & payments', Icon: WalletCards },
-                        { id: 'feedback', label: 'Submitted feedback', Icon: MessageSquareText },
-                      ].map(({ id, label, Icon }) => (
+                      {studentRecordTabs.map(({ id, label, Icon }) => (
                         <button
                           key={id}
                           type="button"
@@ -268,7 +279,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                           {label}
                         </button>
                       ))}
-                      <button
+                      {canViewExams && <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
@@ -279,7 +290,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                       >
                         <Printer className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />
                         Print report card
-                      </button>
+                      </button>}
                     </div>
                   )}
                 </div>
@@ -437,33 +448,41 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
 
         {sp && studentUser && (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Attendance Rate</div>
-                <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
-                  {attStats.percentage}%
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5 font-mono">
-                  {attStats.totalDays} recorded days
-                </div>
+            {(canViewAttendance || hasFullAdminAccess || canViewExams) && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {canViewAttendance && (
+                  <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Attendance Rate</div>
+                    <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                      {attStats.percentage}%
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 font-mono">
+                      {attStats.totalDays} recorded days
+                    </div>
+                  </div>
+                )}
+                {hasFullAdminAccess && (
+                  <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Outstanding balance</div>
+                    <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                      {formatPKR(totalOutstanding)}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {studentChallans.length} challans · {studentPayments.length} payments
+                    </div>
+                  </div>
+                )}
+                {canViewExams && (
+                  <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Assessment records</div>
+                    <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                      {studentMarks.length}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">Enrollment history: {studentHistory.length}</div>
+                  </div>
+                )}
               </div>
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Outstanding balance</div>
-                <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
-                  ${totalOutstanding.toFixed(2)}
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {studentChallans.length} challans · {studentPayments.length} payments
-                </div>
-              </div>
-              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Assessment records</div>
-                <div className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
-                  {studentMarks.length}
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">Enrollment history: {studentHistory.length}</div>
-              </div>
-            </div>
+            )}
 
             {/* Segmented Profile Tabs */}
             <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg overflow-x-auto" role="tablist" aria-label="Student profile sections">
@@ -472,10 +491,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                 { id: 'personal', label: 'Personal details' },
                 { id: 'guardian', label: 'Guardian & contacts' },
                 { id: 'enrollment', label: 'Enrollment' },
-                { id: 'attendance', label: 'Attendance' },
-                { id: 'results', label: 'Results' },
-                { id: 'finance', label: 'Fees & payments' },
-                { id: 'feedback', label: 'Feedback' },
+                ...studentRecordTabs.map(({ id, label }) => ({ id, label })),
               ].map((t) => (
                 <button
                   key={t.id}
@@ -509,17 +525,13 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                     <div className="text-slate-500">Admission date</div>
                     <div className="mt-1 font-medium text-slate-900 dark:text-white">{sp.admissionDate}</div>
                   </div>
-                  <div>
+                  {hasFullAdminAccess && <div>
                     <div className="text-slate-500">Submitted feedback</div>
                     <div className="mt-1 font-medium text-slate-900 dark:text-white">{studentFeedback.length} record(s)</div>
-                  </div>
+                  </div>}
                 </div>
                 <div className="mt-5 flex flex-wrap gap-2 border-t border-[var(--color-border-subtle)] pt-4">
-                  {[
-                    { id: 'attendance', label: 'View attendance', Icon: CalendarDays },
-                    { id: 'results', label: 'View results', Icon: Award },
-                    { id: 'finance', label: 'View fees & payments', Icon: WalletCards },
-                  ].map(({ id, label, Icon }) => (
+                  {studentRecordTabs.map(({ id, label, Icon }) => (
                     <button
                       key={id}
                       type="button"
@@ -527,7 +539,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                       className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--color-border-subtle)] px-3 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
                     >
                       <Icon className="h-3.5 w-3.5" />
-                      {label}
+                      View {label.toLowerCase()}
                     </button>
                   ))}
                 </div>
@@ -716,7 +728,9 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                             <StatusIndicator status={ass?.workflowStatus || 'Draft'} />
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
-                            {m.obtainedMarks} / {ass?.maxMarks || 100}
+                            {ass?.maxMarks
+                              ? `${m.obtainedMarks} / ${ass.maxMarks}`
+                              : `${m.obtainedMarks} / —`}
                           </td>
                           <td className="py-3 px-4 font-mono font-bold">{m.grade}</td>
                           <td className="py-3 px-4 text-slate-500">{m.teacherRemarks || '—'}</td>
@@ -755,12 +769,12 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                             <td className="py-2.5 px-4">
                               {c.feePeriod} · <span className="font-mono text-slate-500">Due {c.dueDate}</span>
                             </td>
-                            <td className="py-2.5 px-4 text-right font-mono">${sum.netPayable.toFixed(2)}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{formatPKR(sum.netPayable)}</td>
                             <td className="py-2.5 px-4 text-right font-mono text-emerald-700 dark:text-emerald-400">
-                              ${sum.amountPaid.toFixed(2)}
+                              {formatPKR(sum.amountPaid)}
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono font-bold">
-                              ${sum.remainingBalance.toFixed(2)}
+                              {formatPKR(sum.remainingBalance)}
                             </td>
                             <td className="py-2.5 px-4">
                               <StatusIndicator status={sum.computedStatus} />
@@ -799,7 +813,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                           <tr key={f.id}>
                             <td className="py-2.5 px-4 font-medium">{f.category}</td>
                             <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{f.reason}</td>
-                            <td className="py-2.5 px-4 text-right font-mono">${f.amount.toFixed(2)}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{formatPKR(f.amount)}</td>
                             <td className="py-2.5 px-4">
                               <StatusIndicator status={f.status} />
                             </td>
@@ -1022,7 +1036,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
           audienceType: annAudience,
           targetClassId: annAudience === 'Class' ? annClassId : null,
           isPinned: annPinned,
-          publishDate: new Date().toISOString().slice(0, 10),
+          publishDate: getPakistanDate(),
           expiryDate: annExpiry,
           status: 'Published',
         },

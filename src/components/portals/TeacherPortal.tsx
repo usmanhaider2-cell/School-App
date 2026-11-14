@@ -17,14 +17,14 @@ import {
   calculateGrade,
 } from '../../types/erp.ts';
 import { StatusIndicator } from '../ui/PrintDocuments.tsx';
+import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
 
 interface TeacherPortalProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
 }
 
-const formatTeacherMoney = (amount: number, currency: string) =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
+const formatTeacherMoney = (amount: number, _currency: string) => formatPKR(amount);
 
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActiveTab }) => {
   const { state, currentUser, mutate, changePassword, exportCSV } = useERP();
@@ -36,7 +36,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   );
 
   const [selectedSectionId, setSelectedSectionId] = useState<string>(
-    mySections[0]?.id || 'sec-10a'
+    mySections[0]?.id || ''
   );
   const [classDetailTab, setClassDetailTab] = useState<
     'overview' | 'students' | 'attendance' | 'assessments' | 'results' | 'announcements'
@@ -44,7 +44,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   const [rosterSearch, setRosterSearch] = useState('');
 
   // Attendance Recording State
-  const [attDate, setAttDate] = useState('2026-10-21');
+  const [attDate, setAttDate] = useState(() => getPakistanDate());
   const [attDraft, setAttDraft] = useState<
     Record<string, { status: AttendanceStatus; remarks: string }>
   >({});
@@ -77,8 +77,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     'Quiz' | 'Assignment' | 'CP' | 'Midterm Exam' | 'Final Exam' | 'Lab Practical'
   >('Quiz');
   const [quizAssignmentId, setQuizAssignmentId] = useState(myAssignments[0]?.id || '');
-  const [quizMaxMarks, setQuizMaxMarks] = useState(50);
-  const [quizDueDate, setQuizDueDate] = useState('2026-10-29');
+  const [quizMaxMarks, setQuizMaxMarks] = useState(0);
+  const [quizDueDate, setQuizDueDate] = useState(() => getPakistanDate(7));
   const [quizInstructions, setQuizInstructions] = useState('');
 
   // Spreadsheet Marks Entry State
@@ -123,7 +123,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
 
   // Student Evaluation State
   const [evalStudentId, setEvalStudentId] = useState(
-    state.studentProfiles[0]?.userId || 'usr-std-1'
+    state.studentProfiles[0]?.userId || ''
   );
   const [evalCategory, setEvalCategory] = useState<
     'Academic Progress' | 'Strengths & Growth' | 'Participation' | 'Classroom Observation'
@@ -136,7 +136,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   // Teacher Class Announcement State
   const [annTitle, setAnnTitle] = useState('');
   const [annMessage, setAnnMessage] = useState('');
-  const [annSectionId, setAnnSectionId] = useState(mySections[0]?.id || 'sec-10a');
+  const [annSectionId, setAnnSectionId] = useState(mySections[0]?.id || '');
 
   // Password State
   const [currentPwd, setCurrentPwd] = useState('');
@@ -149,7 +149,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   const [teacherCashRequestKey, setTeacherCashRequestKey] = useState(
     () => `teacher-cash-${currentUser?.id}-${Date.now()}-${Math.random().toString(36).slice(2)}`
   );
-  const [feeCollectionDate, setFeeCollectionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [feeCollectionDate, setFeeCollectionDate] = useState(() => getPakistanDate());
   const [feeCollectionNotes, setFeeCollectionNotes] = useState('');
   const [selectedCashPaymentIds, setSelectedCashPaymentIds] = useState<string[]>([]);
   const [cashHandoverAmount, setCashHandoverAmount] = useState('');
@@ -696,6 +696,70 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     );
   }
 
+  if (activeTab === 'my-students') {
+    const assignedStudents = state.studentProfiles.filter((profile) =>
+      mySections.some((section) => section.id === profile.sectionId)
+    );
+    const filteredStudents = assignedStudents.filter((profile) => {
+      const student = state.users.find((user) => user.id === profile.userId);
+      const query = rosterSearch.trim().toLocaleLowerCase();
+      return (
+        !query ||
+        student?.fullName.toLocaleLowerCase().includes(query) ||
+        profile.admissionNo.toLocaleLowerCase().includes(query) ||
+        profile.rollNo.toLocaleLowerCase().includes(query)
+      );
+    });
+
+    return (
+      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-[#E2E8F0] p-4 dark:border-slate-800">
+          <label className="relative block w-full sm:max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={rosterSearch}
+              onChange={(event) => setRosterSearch(event.target.value)}
+              placeholder="Search assigned students"
+              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F6F8FC] py-2 pl-9 pr-3 text-xs dark:border-slate-700 dark:bg-slate-800"
+            />
+          </label>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[620px] border-collapse text-left text-xs">
+            <thead className="bg-[#F6F8FC] text-slate-500 dark:bg-slate-800/60">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Student</th>
+                <th className="px-4 py-3 font-semibold">Admission No.</th>
+                <th className="px-4 py-3 font-semibold">Class</th>
+                <th className="px-4 py-3 font-semibold">Section</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredStudents.map((profile) => (
+                <tr key={profile.userId}>
+                  <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                    {state.users.find((user) => user.id === profile.userId)?.fullName}
+                  </td>
+                  <td className="px-4 py-3 font-mono">{profile.admissionNo}</td>
+                  <td className="px-4 py-3">{state.classes.find((item) => item.id === profile.classId)?.name}</td>
+                  <td className="px-4 py-3">{state.sections.find((item) => item.id === profile.sectionId)?.name}</td>
+                </tr>
+              ))}
+              {!filteredStudents.length && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                    No students are assigned to your classes.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // 3. CLASSROOM ATTENDANCE RECORDING (FAST WORKSPACE + UNSAVED INDICATOR)
   // ---------------------------------------------------------------------------
@@ -1114,7 +1178,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               Enter Student Marks
             </h2>
             <p className="text-xs text-slate-500">
-              Enter marks up to the maximum score ({activeAssessment?.maxMarks || 100}) and add optional feedback notes.
+              {activeAssessment
+                ? `Enter marks up to the maximum score (${activeAssessment.maxMarks}) and add optional feedback notes.`
+                : 'Select an assessment to enter marks.'}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -1272,7 +1338,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         'ADD_STUDENT_EVALUATION',
         {
           studentId: evalStudentId,
-          subjectId: myAssignments[0]?.subjectId || 'sub-math',
+          subjectId: myAssignments[0]?.subjectId || '',
           category: evalCategory,
           note: evalNote,
           strengths: evalStrengths,
@@ -1740,7 +1806,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       <option value="">Choose a challan</option>
                       {openChallans.map((challan) => {
                         const summary = calculateChallanSummary(challan, state.payments, state.fines);
-                        return <option key={challan.id} value={challan.id}>{challan.challanNo} · {challan.feePeriod} · due {challan.dueDate} · balance ${summary.remainingBalance.toFixed(2)}</option>;
+                        return <option key={challan.id} value={challan.id}>{challan.challanNo} · {challan.feePeriod} · due {challan.dueDate} · balance {formatPKR(summary.remainingBalance)}</option>;
                       })}
                     </select>
                   </label>
@@ -1755,7 +1821,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       </label>
                       <label className="grid gap-1 text-xs font-medium sm:col-span-2">Notes <input className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-950" value={feeCollectionNotes} onChange={(event) => setFeeCollectionNotes(event.target.value)} placeholder="Optional collection note" /></label>
                       <div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-950 dark:bg-blue-950/30 dark:text-blue-100 sm:col-span-2">
-                        <b>Review:</b> ${Number(feeCollectionAmount || 0).toFixed(2)} cash received from {state.users.find((user) => user.id === feeCollectionStudentId)?.fullName}. This is attributed to your teacher account and appears once on the student’s balance.
+                        <b>Review:</b> {formatPKR(Number(feeCollectionAmount || 0))} cash received from {state.users.find((user) => user.id === feeCollectionStudentId)?.fullName}. This is attributed to your teacher account and appears once on the student’s balance.
                       </div>
                       <button type="submit" disabled={!feeCollectionAmount || Number(feeCollectionAmount) <= 0 || Number(feeCollectionAmount) > calculateChallanSummary(openChallans.find((item) => item.id === feeCollectionChallanId)!, state.payments, state.fines).remainingBalance} className="min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white disabled:opacity-50 sm:col-span-2 xl:col-span-1">Confirm cash collection</button>
                     </>

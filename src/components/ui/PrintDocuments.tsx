@@ -17,6 +17,7 @@ import {
   calculateChallanSummary,
   calculateGrade,
 } from '../../types/erp.ts';
+import { formatPKR } from '../../utils/localization.ts';
 
 interface ChallanModalProps {
   challan: FeeChallan;
@@ -143,7 +144,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                 <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                   <th className="py-2.5 px-4 font-semibold">Fee Description</th>
                   <th className="py-2.5 px-4 font-semibold">Category</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">Amount ({schoolSettings.currency})</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Amount (PKR)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -152,7 +153,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                     <td className="py-2.5 px-4 text-slate-900 dark:text-slate-100">{item.label}</td>
                     <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400">{item.category}</td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                      ${Number(item.amount).toFixed(2)}
+                      {formatPKR(Number(item.amount))}
                     </td>
                   </tr>
                 ))}
@@ -163,7 +164,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                     </td>
                     <td className="py-2.5 px-4 text-amber-700 dark:text-amber-400">{fine.category}</td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums text-amber-900 dark:text-amber-300">
-                      +${Number(fine.amount).toFixed(2)}
+                      +{formatPKR(Number(fine.amount))}
                     </td>
                   </tr>
                 ))}
@@ -174,7 +175,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                     Gross Charges & Linked Fines
                   </td>
                   <td className="py-2 px-4 text-right font-mono tabular-nums font-medium">
-                    ${(summary.subtotalCharges + summary.linkedFinesTotal).toFixed(2)}
+                    {formatPKR(summary.subtotalCharges + summary.linkedFinesTotal)}
                   </td>
                 </tr>
                 {summary.discountAmount > 0 && (
@@ -183,7 +184,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                       Concession / Scholarship ({challan.discountReason || 'Authorized Discount'})
                     </td>
                     <td className="py-2 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                      -${summary.discountAmount.toFixed(2)}
+                      -{formatPKR(summary.discountAmount)}
                     </td>
                   </tr>
                 )}
@@ -192,7 +193,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                     Total Net Amount Due
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-900 dark:text-white">
-                    ${summary.netPayable.toFixed(2)}
+                    {formatPKR(summary.netPayable)}
                   </td>
                 </tr>
                 <tr>
@@ -200,7 +201,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                     Amount Paid to Date ({challanPayments.length} transaction{challanPayments.length === 1 ? '' : 's'})
                   </td>
                   <td className="py-2 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                    ${summary.amountPaid.toFixed(2)}
+                    {formatPKR(summary.amountPaid)}
                   </td>
                 </tr>
                 <tr className="border-t border-slate-200 dark:border-slate-700 text-sm font-bold">
@@ -208,7 +209,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                     Remaining Balance Payable
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 dark:text-white">
-                    ${summary.remainingBalance.toFixed(2)}
+                    {formatPKR(summary.remainingBalance)}
                   </td>
                 </tr>
               </tfoot>
@@ -490,7 +491,7 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
               <div>Academic Verification Seal</div>
             </div>
             <div className="border-t border-slate-300 dark:border-slate-700 pt-2">
-              <div className="font-semibold text-slate-900 dark:text-white">Dr. Victoria Sterling</div>
+              <div className="font-semibold text-slate-900 dark:text-white">Dr. Ayesha Hussain</div>
               <div>Principal, {schoolSettings.name}</div>
             </div>
           </div>

@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import {
   LayoutDashboard,
   Users,
+  GraduationCap,
   BookOpen,
   CalendarCheck,
   Award,
@@ -17,14 +18,19 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  Calendar,
   LogOut,
   X,
 } from 'lucide-react';
 import { SchoolLogo } from '../ui/SchoolLogo.tsx';
-import { AcademicYear, Role } from '../../types/erp.ts';
+import { Role } from '../../types/erp.ts';
 
-export type NavGroupKey = 'OVERVIEW' | 'ACADEMICS' | 'FINANCE' | 'ADMINISTRATION';
+export type NavGroupKey =
+  | 'OVERVIEW'
+  | 'ACADEMICS'
+  | 'TEACHING'
+  | 'FINANCE'
+  | 'ADMINISTRATION'
+  | 'ACCOUNT';
 
 export interface SidebarNavItem {
   id: string;
@@ -37,24 +43,24 @@ export interface SidebarNavItem {
 export const SIDEBAR_GROUPS: Array<{ key: NavGroupKey; title: string }> = [
   { key: 'OVERVIEW', title: 'Overview' },
   { key: 'ACADEMICS', title: 'Academics' },
+  { key: 'TEACHING', title: 'Teaching' },
   { key: 'FINANCE', title: 'Finance' },
   { key: 'ADMINISTRATION', title: 'Administration' },
+  { key: 'ACCOUNT', title: 'Account' },
 ];
 
 export const ADMIN_NAV: SidebarNavItem[] = [
   { id: 'overview', label: 'Dashboard', group: 'OVERVIEW', icon: LayoutDashboard },
   { id: 'notifications', label: 'Notifications', group: 'OVERVIEW', icon: Bell },
   { id: 'announcements', label: 'Announcements', group: 'OVERVIEW', icon: Megaphone },
-  { id: 'student-profiles', label: 'Student Profiles', group: 'ACADEMICS', icon: UserCheck },
+  { id: 'student-profiles', label: 'Students', group: 'ACADEMICS', icon: UserCheck },
+  { id: 'teachers', label: 'Teachers', group: 'ACADEMICS', icon: Users },
   { id: 'academics', label: 'Classes & Subjects', group: 'ACADEMICS', icon: BookOpen },
   { id: 'attendance', label: 'Attendance', group: 'ACADEMICS', icon: CalendarCheck },
-  { id: 'exams', label: 'Exams & Results', group: 'ACADEMICS', icon: Award },
-  { id: 'finance', label: 'Fees & Payments', group: 'FINANCE', icon: DollarSign },
-  { id: 'reports', label: 'Reports & Exports', group: 'FINANCE', icon: FileSpreadsheet },
+  { id: 'exams', label: 'Examinations & Results', group: 'ACADEMICS', icon: Award },
   { id: 'users', label: 'User Accounts', group: 'ADMINISTRATION', icon: Users },
-  { id: 'feedback', label: 'Feedback', group: 'ADMINISTRATION', icon: MessageSquare },
-  { id: 'audit', label: 'Activity History', group: 'ADMINISTRATION', icon: ShieldAlert },
-  { id: 'school-settings', label: 'School Settings', group: 'ADMINISTRATION', icon: Settings },
+  { id: 'profile', label: 'My Profile', group: 'ADMINISTRATION', icon: UserCheck },
+  { id: 'school-settings', label: 'Settings', group: 'ADMINISTRATION', icon: Settings },
   { id: 'security', label: 'Account Security', group: 'ADMINISTRATION', icon: Lock },
 ];
 
@@ -62,29 +68,25 @@ export const TEACHER_NAV: SidebarNavItem[] = [
   { id: 'overview', label: 'Dashboard', group: 'OVERVIEW', icon: LayoutDashboard },
   { id: 'notifications', label: 'Notifications', group: 'OVERVIEW', icon: Bell },
   { id: 'announcements', label: 'Announcements', group: 'OVERVIEW', icon: Megaphone },
-  { id: 'my-classes', label: 'My Classes', group: 'ACADEMICS', icon: Users },
-  { id: 'attendance', label: 'Take Attendance', group: 'ACADEMICS', icon: CalendarCheck },
-  { id: 'assessments', label: 'Assignments & Quizzes', group: 'ACADEMICS', icon: BookOpen },
-  { id: 'marks', label: 'Enter Marks', group: 'ACADEMICS', icon: Award },
-  { id: 'evaluations', label: 'Student Remarks', group: 'ACADEMICS', icon: UserCheck },
-  { id: 'fee-standing', label: 'Class Fee Status', group: 'FINANCE', icon: DollarSign },
-  { id: 'fee-collection', label: 'Collect Fee', group: 'FINANCE', icon: FileSpreadsheet },
-  { id: 'security', label: 'Account Security', group: 'ADMINISTRATION', icon: Lock },
+  { id: 'my-classes', label: 'My Classes', group: 'TEACHING', icon: Users },
+  { id: 'my-students', label: 'My Students', group: 'TEACHING', icon: UserCheck },
+  { id: 'attendance', label: 'Attendance', group: 'TEACHING', icon: CalendarCheck },
+  { id: 'assessments', label: 'Assignments', group: 'TEACHING', icon: BookOpen },
+  { id: 'marks', label: 'Examinations & Results', group: 'TEACHING', icon: Award },
+  { id: 'profile', label: 'My Profile', group: 'ACCOUNT', icon: UserCheck },
+  { id: 'security', label: 'Settings', group: 'ACCOUNT', icon: Lock },
 ];
 
 export const STUDENT_NAV: SidebarNavItem[] = [
   { id: 'overview', label: 'Dashboard', group: 'OVERVIEW', icon: LayoutDashboard },
   { id: 'notifications', label: 'Notifications', group: 'OVERVIEW', icon: Bell },
   { id: 'announcements', label: 'Announcements', group: 'OVERVIEW', icon: Megaphone },
-  { id: 'results', label: 'Marks & Results', group: 'ACADEMICS', icon: Award },
+  { id: 'profile', label: 'My Profile', group: 'ACADEMICS', icon: UserCheck },
   { id: 'attendance', label: 'My Attendance', group: 'ACADEMICS', icon: CalendarCheck },
-  { id: 'assignments', label: 'Assignments & Exams', group: 'ACADEMICS', icon: BookOpen },
-  { id: 'challans', label: 'Fee Challans', group: 'FINANCE', icon: DollarSign },
-  { id: 'payments', label: 'Payment Receipts', group: 'FINANCE', icon: FileSpreadsheet },
-  { id: 'fines', label: 'Fines & Dues', group: 'FINANCE', icon: ShieldAlert },
-  { id: 'profile', label: 'My Profile', group: 'ADMINISTRATION', icon: UserCheck },
-  { id: 'feedback', label: 'Send Feedback', group: 'ADMINISTRATION', icon: MessageSquare },
-  { id: 'settings', label: 'Password & Security', group: 'ADMINISTRATION', icon: Lock },
+  { id: 'assignments', label: 'Assignments', group: 'ACADEMICS', icon: BookOpen },
+  { id: 'results', label: 'Examinations & Results', group: 'ACADEMICS', icon: Award },
+  { id: 'class-subjects', label: 'My Class & Subjects', group: 'ACADEMICS', icon: GraduationCap },
+  { id: 'settings', label: 'Settings', group: 'ACCOUNT', icon: Lock },
 ];
 
 export function getRoleNavigationItems(
@@ -117,9 +119,6 @@ interface SidebarProps {
   userRole: Role;
   userFullName: string;
   userEmail: string;
-  academicYears: AcademicYear[];
-  currentAcademicYear?: AcademicYear;
-  onAcademicYearChange: (yearId: string) => void;
   navItems?: SidebarNavItem[];
   unreadNotificationsCount?: number;
   openFeedbackCount?: number;
@@ -137,9 +136,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   userRole,
   userFullName,
   userEmail,
-  academicYears,
-  currentAcademicYear,
-  onAcademicYearChange,
   navItems,
   unreadNotificationsCount = 0,
   openFeedbackCount = 0,
@@ -154,12 +150,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collapsedGroups, setCollapsedGroups] = useState<Record<NavGroupKey, boolean>>({
     OVERVIEW: false,
     ACADEMICS: false,
+    TEACHING: false,
     FINANCE: false,
     ADMINISTRATION: false,
+    ACCOUNT: false,
   });
 
   const resolvedNavItems = useMemo(() => {
-    if (navItems && navItems.length > 0) return navItems;
+    if (navItems) return navItems;
     return getRoleNavigationItems(userRole, {
       unreadNotifications: unreadNotificationsCount,
       openFeedback: openFeedbackCount,
@@ -179,6 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const securityTabId = userRole === 'Student' ? 'settings' : 'security';
+  const canOpenSecurity = resolvedNavItems.some((item) => item.id === securityTabId);
 
   const renderNavigationGroups = (isMobileDrawer: boolean) => {
     const isIconRail = !isMobileDrawer && collapsed;
@@ -303,21 +302,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className="flex items-center justify-between pt-1.5 border-t border-white/10 text-[11px]">
               <span className="text-blue-200/90 font-medium">{userRole} Account</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectTab(securityTabId);
-                  if (isMobileDrawer) onCloseMobile();
-                }}
-                className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded"
-                title="Account & Security Settings"
-              >
-                <Lock className="w-3 h-3" />
-                <span>Security</span>
-              </button>
+              {canOpenSecurity && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectTab(securityTabId);
+                    if (isMobileDrawer) onCloseMobile();
+                  }}
+                  className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded"
+                  title="Account & Security Settings"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Security</span>
+                </button>
+              )}
             </div>
           </div>
-        ) : (
+        ) : canOpenSecurity ? (
           <div className="flex justify-center">
             <button
               type="button"
@@ -327,6 +328,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               {userFullName.charAt(0) || 'U'}
             </button>
+          </div>
+        ) : (
+          <div className="flex justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--color-interactive-blue)] text-white flex items-center justify-center text-xs font-bold">
+              {userFullName.charAt(0) || 'U'}
+            </div>
           </div>
         )}
 
@@ -384,40 +391,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Academic Session Selector */}
-        {!collapsed && (
-          <div className="px-3.5 pt-3.5 pb-1">
-            <div className="p-2.5 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Calendar className="w-3.5 h-3.5 text-blue-300 shrink-0" />
-                <span className="text-[11px] text-slate-300 truncate">Academic Session</span>
-              </div>
-              {userRole === 'Admin' && academicYears.length > 1 ? (
-                <select
-                  value={currentAcademicYear?.id || ''}
-                  onChange={(e) => onAcademicYearChange(e.target.value)}
-                  aria-label="Academic Session Selector"
-                  className="bg-transparent text-xs font-mono font-semibold text-white focus:outline-none cursor-pointer"
-                >
-                  {academicYears.map((ay) => (
-                    <option
-                      key={ay.id}
-                      value={ay.id}
-                      className="bg-[var(--color-brand-navy)] text-white"
-                    >
-                      {ay.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="text-xs font-mono font-semibold text-white tabular-nums">
-                  {currentAcademicYear?.name || '2026–2027'}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Navigation Groups: Overview, Academics, Finance, Administration */}
         {renderNavigationGroups(false)}
 
@@ -443,7 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="truncate">
                   <div className="text-sm font-bold truncate">{schoolName}</div>
                   <div className="text-[11px] text-blue-200 truncate">
-                    {userRole} Portal · AY {currentAcademicYear?.name || '2026–2027'}
+                    {userRole} Portal
                   </div>
                 </div>
               </div>
@@ -455,38 +428,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
-            </div>
-
-            {/* Mobile Academic Session Bar */}
-            <div className="px-3.5 pt-3 pb-1">
-              <div className="p-2.5 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Calendar className="w-3.5 h-3.5 text-blue-300 shrink-0" />
-                  <span className="text-[11px] text-slate-300 truncate">Academic Session</span>
-                </div>
-                {userRole === 'Admin' && academicYears.length > 1 ? (
-                  <select
-                    value={currentAcademicYear?.id || ''}
-                    onChange={(e) => onAcademicYearChange(e.target.value)}
-                    aria-label="Mobile Academic Session Selector"
-                    className="bg-transparent text-xs font-mono font-semibold text-white focus:outline-none cursor-pointer"
-                  >
-                    {academicYears.map((ay) => (
-                      <option
-                        key={ay.id}
-                        value={ay.id}
-                        className="bg-[var(--color-brand-navy)] text-white"
-                      >
-                        {ay.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="text-xs font-mono font-semibold text-white tabular-nums">
-                    {currentAcademicYear?.name || '2026–2027'}
-                  </span>
-                )}
-              </div>
             </div>
 
             {/* Mobile Navigation Groups */}

@@ -2,6 +2,24 @@ export type Role = 'Admin' | 'Teacher' | 'Student';
 
 export type AccountStatus = 'Active' | 'Inactive' | 'Archived';
 
+export const ADMIN_ACCESS_MODULES = [
+  { id: 'overview', label: 'Dashboard' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'announcements', label: 'Announcements' },
+  { id: 'student-profiles', label: 'Students' },
+  { id: 'teachers', label: 'Teachers' },
+  { id: 'academics', label: 'Classes & Subjects' },
+  { id: 'attendance', label: 'Attendance' },
+  { id: 'exams', label: 'Examinations & Results' },
+  { id: 'users', label: 'User Accounts' },
+  { id: 'profile', label: 'My Profile' },
+  { id: 'school-settings', label: 'Settings' },
+  { id: 'security', label: 'Account Security' },
+] as const;
+
+export type AdminAccessModule = (typeof ADMIN_ACCESS_MODULES)[number]['id'];
+export type AdminModuleAccess = Partial<Record<AdminAccessModule, 'view' | 'manage'>>;
+
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Approved Leave';
 
 export type AttendanceSessionState = 'Draft' | 'Saved' | 'Finalized';
@@ -70,6 +88,7 @@ export interface User {
   createdAt: string;
   updatedAt: string;
   permissions?: string[];
+  moduleAccess?: AdminModuleAccess;
 }
 
 export interface StudentProfile {
@@ -412,6 +431,18 @@ export interface ERPDatabaseState {
   announcements: Announcement[];
   notifications: NotificationItem[];
   auditLogs: AuditLogEntry[];
+  adminDashboardSummary?: {
+    totalStudents: number;
+    totalTeachers: number;
+    totalClasses: number;
+    totalSections: number;
+    attendanceToday: {
+      percentage: number;
+      present: number;
+      absent: number;
+      total: number;
+    };
+  };
 }
 
 export interface ChallanFinancialSummary {
@@ -513,7 +544,7 @@ export function calculateAttendanceStats(
 } {
   const totalDays = records.length;
   if (totalDays === 0) {
-    return { totalDays: 0, present: 0, absent: 0, late: 0, approvedLeave: 0, percentage: 100 };
+    return { totalDays: 0, present: 0, absent: 0, late: 0, approvedLeave: 0, percentage: 0 };
   }
   const present = records.filter((r) => r.status === 'Present').length;
   const absent = records.filter((r) => r.status === 'Absent').length;
