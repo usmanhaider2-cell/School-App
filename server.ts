@@ -23,23 +23,26 @@ import {
   isFullAccessAdmin,
   normalizeAdminModuleAccess,
 } from './src/utils/adminPermissions.ts';
+import {
+  createCredential,
+  hashPassword,
+  passwordMeetsRequirements,
+} from './src/server/credentials.ts';
+import type { CredentialRecord } from './src/server/credentials.ts';
+import { closeDatabasePool, getDatabasePool } from './src/server/database.ts';
+import {
+  loadPostgresStorage,
+  persistPostgresStorage,
+  type PersistedStorage,
+} from './src/server/repository.ts';
 
 const DEMO_MODE = process.argv.includes('--demo');
 const PORT = DEMO_MODE ? 3002 : 3001;
 const HOST = DEMO_MODE ? '127.0.0.1' : '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.SCHOOL_DATA_DIR || 'data');
 const DB_FILE = path.join(DATA_DIR, 'northstar_erp_db.json');
-const ADDITIONAL_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-const ADDITIONAL_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const ADDITIONAL_ADMIN_CREDENTIAL_KEY = `alias:${ADDITIONAL_ADMIN_EMAIL}`;
-
-interface CredentialRecord {
-  userId: string;
-  passwordHash: string;
-  salt: string;
-  resetToken?: string;
-  resetExpiresAt?: number;
-}
+const CONFIGURED_ADMIN_USER_ID = (process.env.ADMIN_USER_ID || '').trim();
+const CONFIGURED_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 
 interface SessionRecord {
   token: string;
@@ -48,13 +51,9 @@ interface SessionRecord {
   expiresAt: number;
 }
 
-interface PersistedStorage {
-  erp: ERPDatabaseState;
-  credentials: Record<string, CredentialRecord>;
-  signupLinks?: Record<string, { email: string; expiresAt: number }>;
-}
-
 const activeSessions = new Map<string, SessionRecord>();
+let dbStorage: PersistedStorage;
+let apiRequestTail: Promise<void> = Promise.resolve();
 
 const SIGNUP_LINK_TTL = 30 * 60 * 1000;
 const mailLimits = new Map<string, { count: number; expiresAt: number }>();
@@ -77,6 +76,26 @@ function canRequestMail(ip: string, email: string, action: string): boolean {
   return true;
 }
 
+function isPostgresError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
+  return typeof error.code === 'string' && error.code.length > 0;
+}
+
+function mutationErrorSummary(error: unknown): string {
+  if (!(error instanceof Error)) return 'Mutation error: non-Error exception';
+
+  const name = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(error.name)
+    ? error.name
+    : 'Error';
+  const code = 'code' in error
+    ? error.code
+    : undefined;
+  const safeCode = typeof code === 'string' && /^[A-Z0-9]{1,10}$/.test(code)
+    ? ` code=${code}`
+    : '';
+  return `Mutation error: name=${name}${safeCode}; details suppressed`;
+}
+
 function tokenDigest(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -95,19 +114,6 @@ function revokeSessionsForUser(userId: string): void {
   for (const [token, session] of activeSessions) {
     if (session.userId === userId) activeSessions.delete(token);
   }
-}
-
-function hashPassword(password: string, salt: string): string {
-  return crypto.scryptSync(password, salt, 64).toString('hex');
-}
-
-function createCredential(userId: string, plainPassword: string): CredentialRecord {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return {
-    userId,
-    salt,
-    passwordHash: hashPassword(plainPassword, salt),
-  };
 }
 
 function hasUserManagementPermission(user: User): boolean {
@@ -195,13 +201,6 @@ function getAdminDashboardSummary(): NonNullable<ERPDatabaseState['adminDashboar
   };
 }
 
-function passwordMeetsRequirements(password: string): boolean {
-  return password.length >= 8 &&
-    /[a-z]/.test(password) &&
-    /[A-Z]/.test(password) &&
-    /\d/.test(password);
-}
-
 function loadDatabase(): PersistedStorage {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -228,35 +227,13 @@ function loadDatabase(): PersistedStorage {
   return initialStorage;
 }
 
-const dbStorage: PersistedStorage = loadDatabase();
-dbStorage.erp.cashHandovers ||= [];
-dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
-const adminAccount = dbStorage.erp.users.find((user) => user.id === 'usr-admin-1');
-if (!DEMO_MODE && adminAccount && ADDITIONAL_ADMIN_EMAIL && ADDITIONAL_ADMIN_PASSWORD) {
-  dbStorage.credentials[ADDITIONAL_ADMIN_CREDENTIAL_KEY] = createCredential(
-    adminAccount.id,
-    ADDITIONAL_ADMIN_PASSWORD
-  );
-  saveDatabase();
-}
-
-function persistDatabase(storage: PersistedStorage) {
+async function persistDatabase(storage: PersistedStorage): Promise<void> {
   if (DEMO_MODE) return;
-  const pendingFile = `${DB_FILE}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(pendingFile, JSON.stringify(storage, null, 2), 'utf-8');
-    fs.renameSync(pendingFile, DB_FILE);
-  } finally {
-    fs.rmSync(pendingFile, { force: true });
-  }
+  await persistPostgresStorage(getDatabasePool(), storage);
 }
 
-function saveDatabase() {
-  try {
-    persistDatabase(dbStorage);
-  } catch (error) {
-    console.error('Failed to persist database:', error);
-  }
+async function saveDatabase(): Promise<void> {
+  await persistDatabase(dbStorage);
 }
 
 function addAuditLog(actor: User, action: string, moduleName: string, targetRef: string, details: string) {
@@ -585,6 +562,14 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
 }
 
 async function startServer() {
+  if (DEMO_MODE) {
+    dbStorage = loadDatabase();
+  } else {
+    dbStorage = await loadPostgresStorage(getDatabasePool());
+  }
+  dbStorage.erp.cashHandovers ||= [];
+  dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
+
   const app = express();
   if (DEMO_MODE) {
     app.use((req, res, next) => {
@@ -595,6 +580,38 @@ async function startServer() {
     });
   }
   app.use(express.json({ limit: '5mb' }));
+  app.use('/api', async (_req: Request, res: Response, next: NextFunction) => {
+    if (DEMO_MODE) {
+      next();
+      return;
+    }
+
+    const previousRequest = apiRequestTail;
+    let releaseRequest!: () => void;
+    const thisRequest = new Promise<void>((resolve) => {
+      releaseRequest = resolve;
+    });
+    apiRequestTail = previousRequest.then(() => thisRequest);
+    await previousRequest;
+
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      releaseRequest();
+    };
+    res.once('finish', release);
+    res.once('close', release);
+
+    try {
+      dbStorage = await loadPostgresStorage(getDatabasePool());
+      next();
+    } catch {
+      console.error('PostgreSQL request load failed; database details were suppressed.');
+      res.status(503).json({ error: 'The school database is temporarily unavailable.' });
+      release();
+    }
+  });
 
   app.get('/api/auth/options', (_req, res) => {
     res.json({ demo: DEMO_MODE });
@@ -626,7 +643,7 @@ async function startServer() {
     );
     signupLinks[digest] = { email, expiresAt: Date.now() + SIGNUP_LINK_TTL };
     try {
-      persistDatabase({ ...dbStorage, signupLinks });
+      await persistDatabase({ ...dbStorage, signupLinks });
       dbStorage.signupLinks = signupLinks;
       if (!DEMO_MODE) {
         await sendSchoolEmail(email, 'Verify your Hussain High School portal email',
@@ -640,7 +657,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/signup/complete', (req: Request, res: Response) => {
+  app.post('/api/auth/signup/complete', async (req: Request, res: Response) => {
     const { token, fullName, username, password, confirmPassword } = req.body || {};
     const digest = typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? tokenDigest(token) : '';
     const pending = dbStorage.signupLinks?.[digest];
@@ -687,7 +704,7 @@ async function startServer() {
       Object.entries(dbStorage.signupLinks ?? {}).filter(([, link]) => link.email !== pending.email),
     );
     try {
-      persistDatabase({ erp, credentials, signupLinks });
+      await persistDatabase({ erp, credentials, signupLinks });
     } catch {
       return res.status(503).json({ error: 'We could not save your account. Please try again.' });
     }
@@ -695,7 +712,7 @@ async function startServer() {
     return res.status(201).json({ identifier: user.username });
   });
 
-  app.post('/api/auth/login', (req: Request, res: Response) => {
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
     const { identifier, password, rememberMe, requestedRole } = req.body || {};
     if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email/Username and password are required.' });
@@ -705,12 +722,33 @@ async function startServer() {
     }
     const cleanId = String(identifier).trim().toLowerCase();
     const normalizedId = cleanId.replace(/@(student\.)?aurevia\.edu$/, '@$1northstar.edu');
-    const user = dbStorage.erp.users.find((u) =>
-      u.email.toLowerCase() === cleanId ||
-      u.email.toLowerCase() === normalizedId ||
-      u.username.toLowerCase() === cleanId ||
-      (!DEMO_MODE && cleanId === ADDITIONAL_ADMIN_EMAIL && u.id === 'usr-admin-1')
-    );
+    const configuredAdminAliasUser =
+      !DEMO_MODE &&
+      CONFIGURED_ADMIN_USER_ID &&
+      cleanId === CONFIGURED_ADMIN_EMAIL
+        ? dbStorage.erp.users.find(
+            (candidate) =>
+              candidate.id === CONFIGURED_ADMIN_USER_ID &&
+              candidate.role === 'Admin'
+          )
+        : undefined;
+    const configuredAdminAliasConflict = configuredAdminAliasUser
+      ? dbStorage.erp.users.some(
+          (candidate) =>
+            candidate.id !== configuredAdminAliasUser.id &&
+            (candidate.email.toLowerCase() === cleanId ||
+              candidate.username.toLowerCase() === cleanId)
+        )
+      : false;
+    const user =
+      configuredAdminAliasUser && !configuredAdminAliasConflict
+        ? configuredAdminAliasUser
+        : dbStorage.erp.users.find(
+            (u) =>
+              u.email.toLowerCase() === cleanId ||
+              u.email.toLowerCase() === normalizedId ||
+              u.username.toLowerCase() === cleanId
+          );
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials. Please verify your email/username and password.' });
     }
@@ -720,11 +758,18 @@ async function startServer() {
       });
     }
 
-    const credentialKey =
-      !DEMO_MODE && cleanId === ADDITIONAL_ADMIN_EMAIL && user.id === 'usr-admin-1'
-        ? ADDITIONAL_ADMIN_CREDENTIAL_KEY
-        : user.id;
-    const cred = dbStorage.credentials[credentialKey];
+    const isConfiguredAdminAliasLogin =
+      !DEMO_MODE &&
+      user.id === CONFIGURED_ADMIN_USER_ID &&
+      user.role === 'Admin' &&
+      cleanId === CONFIGURED_ADMIN_EMAIL;
+    const legacyAliasCredential = isConfiguredAdminAliasLogin
+      ? dbStorage.credentials[`alias:${CONFIGURED_ADMIN_EMAIL}`]
+      : undefined;
+    const cred =
+      legacyAliasCredential?.userId === user.id
+        ? legacyAliasCredential
+        : dbStorage.credentials[user.id];
     if (!cred) {
       return res.status(401).json({ error: 'Account credentials not configured.' });
     }
@@ -737,7 +782,11 @@ async function startServer() {
     }
 
     user.lastLoginAt = new Date().toISOString();
-    saveDatabase();
+    try {
+      await saveDatabase();
+    } catch {
+      return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
+    }
 
     const token = crypto.randomBytes(32).toString('hex');
     const ttlMs = rememberMe ? 1000 * 60 * 60 * 24 * 7 : 1000 * 60 * 60 * 8;
@@ -796,7 +845,7 @@ async function startServer() {
       }
       if (dbStorage.credentials[cred.userId] === cred) {
         const credentials = { ...dbStorage.credentials, [cred.userId]: updatedCredential };
-        persistDatabase({ ...dbStorage, credentials });
+        await persistDatabase({ ...dbStorage, credentials });
         dbStorage.credentials = credentials;
       }
       return res.json({ ok: true, ...(DEMO_MODE && { demoResetToken: resetCode }) });
@@ -806,7 +855,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/reset-password', (req: Request, res: Response) => {
+  app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
     const { email, resetToken, newPassword } = req.body || {};
     if (!email || !resetToken || !newPassword) {
       return res.status(400).json({ error: 'Email, verification token, and new password are required.' });
@@ -826,20 +875,21 @@ async function startServer() {
       return res.status(400).json({ error: 'Reset verification token has expired. Please request a new one.' });
     }
 
-    const credentials = { ...dbStorage.credentials, [user.id]: createCredential(user.id, String(newPassword)) };
+    dbStorage.credentials = {
+      ...dbStorage.credentials,
+      [user.id]: createCredential(user.id, String(newPassword)),
+    };
+    addAuditLog(user, 'Completed Password Reset', 'Security', user.email, 'User reset account password via token workflow.');
     try {
-      persistDatabase({ ...dbStorage, credentials });
+      await saveDatabase();
     } catch {
       return res.status(503).json({ error: 'Could not save your new password. Please try again.' });
     }
-    dbStorage.credentials = credentials;
     revokeSessionsForUser(user.id);
-    addAuditLog(user, 'Completed Password Reset', 'Security', user.email, 'User reset account password via token workflow.');
-    saveDatabase();
     return res.json({ success: true, message: 'Password has been reset. You may now sign in.' });
   });
 
-  app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, res: Response) => {
     const user = req.currentUser!;
     const { currentPassword, newPassword } = req.body || {};
     if (!currentPassword || !newPassword) {
@@ -854,12 +904,16 @@ async function startServer() {
     }
     dbStorage.credentials[user.id] = createCredential(user.id, String(newPassword));
     addAuditLog(user, 'Changed Account Password', 'Security', user.email, 'Authenticated password update completed.');
-    saveDatabase();
+    try {
+      await saveDatabase();
+    } catch {
+      return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
+    }
     return res.json({ success: true, message: 'Password updated securely.' });
   });
 
   // --- UNIFIED MUTATION ENDPOINT WITH STRICT RBAC & DATA INTEGRITY ---
-  app.post('/api/mutate', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/mutate', requireAuth, async (req: AuthedRequest, res: Response) => {
     const actor = req.currentUser!;
     const { action, payload } = req.body || {};
     const erp = dbStorage.erp;
@@ -2317,14 +2371,22 @@ async function startServer() {
           return res.status(400).json({ error: `Unsupported mutation action: ${action}` });
       }
 
-      saveDatabase();
+      await saveDatabase();
       return res.json({
         success: true,
         state: getScopedStateForUser(actor),
       });
-    } catch (err: any) {
-      console.error('Mutation error:', err);
-      return res.status(500).json({ error: err.message || 'Internal server error processing request.' });
+    } catch (err: unknown) {
+      if (isPostgresError(err)) {
+        console.error('Mutation database write failed; database details were suppressed.');
+        return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
+      }
+      console.error(mutationErrorSummary(err));
+      return res.status(500).json({
+        error: err instanceof Error
+          ? err.message
+          : 'Internal server error processing request.',
+      });
     }
   });
 
@@ -2346,9 +2408,24 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`Hussain High School portal running on http://${HOST}:${PORT}`);
   });
+  const shutdown = () => {
+    server.close(() => {
+      void closeDatabasePool();
+    });
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
-startServer();
+startServer().catch(async () => {
+  console.error('School portal startup failed; database details were suppressed.');
+  try {
+    await closeDatabasePool();
+  } catch {
+    console.error('Database pool cleanup failed.');
+  }
+  process.exitCode = 1;
+});
