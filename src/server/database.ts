@@ -46,7 +46,15 @@ export function getDatabasePool(): DatabasePool {
       idleTimeoutMillis: number;
       connectionTimeoutMillis: number;
     }) => DatabasePool;
+    types: {
+      setTypeParser(oid: number, parser: (value: string) => string): void;
+    };
   };
+
+  // Keep PostgreSQL DATE columns (OID 1082) as plain 'YYYY-MM-DD' strings
+  // instead of JS Date objects. Without this, dates shift by timezone
+  // (Pakistan is UTC+5) and fail the YYYY-MM-DD validation when saving.
+  pgRuntime.types.setTypeParser(1082, (value: string) => value);
 
   pool = new pgRuntime.Pool({
     ...secureConfig,

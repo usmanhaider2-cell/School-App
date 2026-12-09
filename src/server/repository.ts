@@ -92,7 +92,18 @@ function decodeRow<T>(table: TableName, row: Record<string, unknown>): T {
     const alias = COLUMN_ALIASES[table]?.[column];
     const key = alias || camelCase(column);
     let value = rawValue;
-    if (value instanceof Date) value = value.toISOString();
+     if (value instanceof Date) {
+      // DATE columns arrive as a Date at local midnight. Keep them as
+      // 'YYYY-MM-DD' so they pass validation and don't shift by timezone.
+      const isDateOnly =
+        value.getHours() === 0 &&
+        value.getMinutes() === 0 &&
+        value.getSeconds() === 0 &&
+        value.getMilliseconds() === 0;
+      value = isDateOnly
+        ? `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
+        : value.toISOString();
+    }
     if (value !== null && NUMERIC_COLUMNS.has(column)) value = Number(value);
     if (value === null && NULLABLE_FOREIGN_KEYS.has(`${table}.${column}`)) value = '';
     decoded[key] = value;
@@ -371,3 +382,4 @@ export async function persistPostgresStorage(
     client.release();
   }
 }
+

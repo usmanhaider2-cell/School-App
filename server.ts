@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import http from 'http';
 import express, { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import fs from 'fs';
@@ -35,6 +36,7 @@ import {
   persistPostgresStorage,
   type PersistedStorage,
 } from './src/server/repository.ts';
+
 
 const DEMO_MODE = process.argv.includes('--demo');
 const PORT = DEMO_MODE ? 3002 : 3001;
@@ -110,10 +112,49 @@ function signupPage(): URL | null {
   }
 }
 
-function revokeSessionsForUser(userId: string): void {
-  for (const [token, session] of activeSessions) {
-    if (session.userId === userId) activeSessions.delete(token);
+async function createSession(record: SessionRecord): Promise<void> {
+  if (DEMO_MODE) {
+    activeSessions.set(record.token, record);
+    return;
   }
+  await getDatabasePool().query(
+    'insert into sessions (token_hash, user_id, role, expires_at) values ($1, $2, $3, $4)',
+    [tokenDigest(record.token), record.userId, record.role, new Date(record.expiresAt).toISOString()]
+  );
+}
+
+async function findSession(token: string): Promise<SessionRecord | undefined> {
+  if (DEMO_MODE) return activeSessions.get(token);
+  const result = await getDatabasePool().query(
+    'select user_id, role, expires_at from sessions where token_hash = $1',
+    [tokenDigest(token)]
+  );
+  const row = result.rows[0];
+  if (!row) return undefined;
+  return {
+    token,
+    userId: String(row.user_id),
+    role: row.role as Role,
+    expiresAt: new Date(row.expires_at as string | Date).getTime(),
+  };
+}
+
+async function deleteSession(token: string): Promise<void> {
+  if (DEMO_MODE) {
+    activeSessions.delete(token);
+    return;
+  }
+  await getDatabasePool().query('delete from sessions where token_hash = $1', [tokenDigest(token)]);
+}
+
+async function revokeSessionsForUser(userId: string): Promise<void> {
+  if (DEMO_MODE) {
+    for (const [token, session] of activeSessions) {
+      if (session.userId === userId) activeSessions.delete(token);
+    }
+    return;
+  }
+  await getDatabasePool().query('delete from sessions where user_id = $1', [userId]);
 }
 
 function hasUserManagementPermission(user: User): boolean {
@@ -537,25 +578,33 @@ interface AuthedRequest extends Request {
   sessionToken?: string;
 }
 
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
   const token = authHeader.slice(7).trim();
-  const session = activeSessions.get(token);
-  if (!session) {
-    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.', code: 'SESSION_EXPIRED' });
+
+  let user: User | undefined;
+  try {
+    const session = await findSession(token);
+    if (!session) {
+      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.', code: 'SESSION_EXPIRED' });
+    }
+    if (Date.now() > session.expiresAt) {
+      await deleteSession(token);
+      return res.status(401).json({ error: 'Your session has expired. Please sign in again.', code: 'SESSION_EXPIRED' });
+    }
+    user = dbStorage.erp.users.find((u) => u.id === session.userId);
+    if (!user || user.status !== 'Active') {
+      await deleteSession(token);
+      return res.status(403).json({ error: 'Account is deactivated or archived. Contact the school administrator.' });
+    }
+  } catch (err) {
+    console.error('SESSION LOOKUP ERROR:', err);
+    return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
   }
-  if (Date.now() > session.expiresAt) {
-    activeSessions.delete(token);
-    return res.status(401).json({ error: 'Your session has expired. Please sign in again.', code: 'SESSION_EXPIRED' });
-  }
-  const user = dbStorage.erp.users.find((u) => u.id === session.userId);
-  if (!user || user.status !== 'Active') {
-    activeSessions.delete(token);
-    return res.status(403).json({ error: 'Account is deactivated or archived. Contact the school administrator.' });
-  }
+
   req.currentUser = user;
   req.sessionToken = token;
   next();
@@ -571,6 +620,7 @@ async function startServer() {
   dbStorage.erp.schoolSettings.teacherFeeCollectionEnabled ??= false;
 
   const app = express();
+  const httpServer = http.createServer(app);
   if (DEMO_MODE) {
     app.use((req, res, next) => {
       if (req.hostname !== '127.0.0.1' && req.hostname !== 'localhost') {
@@ -606,7 +656,8 @@ async function startServer() {
     try {
       dbStorage = await loadPostgresStorage(getDatabasePool());
       next();
-    } catch {
+    } catch (error) {
+      console.error("LOGIN DB ERROR:", error);
       console.error('PostgreSQL request load failed; database details were suppressed.');
       res.status(503).json({ error: 'The school database is temporarily unavailable.' });
       release();
@@ -781,21 +832,31 @@ async function startServer() {
       return res.status(403).json({ error: `These credentials do not belong to the ${requestedRole} module.` });
     }
 
-    user.lastLoginAt = new Date().toISOString();
+        user.lastLoginAt = new Date().toISOString();
+    if (!DEMO_MODE) {
+      try {
+        await getDatabasePool().query(
+          'update users set last_login_at = $1 where id = $2',
+          [user.lastLoginAt, user.id]
+        );
+      } catch (err) {
+        // A failed timestamp update must never block a valid login.
+        console.error('LAST LOGIN UPDATE ERROR:', err);
+      }
+    }
+       const token = crypto.randomBytes(32).toString('hex');
+    const ttlMs = rememberMe ? 1000 * 60 * 60 * 24 * 7 : 1000 * 60 * 60 * 8;
     try {
-      await saveDatabase();
-    } catch {
+      await createSession({
+        token,
+        userId: user.id,
+        role: user.role,
+        expiresAt: Date.now() + ttlMs,
+      });
+    } catch (err) {
+      console.error('SESSION CREATE ERROR:', err);
       return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
     }
-
-    const token = crypto.randomBytes(32).toString('hex');
-    const ttlMs = rememberMe ? 1000 * 60 * 60 * 24 * 7 : 1000 * 60 * 60 * 8;
-    activeSessions.set(token, {
-      token,
-      userId: user.id,
-      role: user.role,
-      expiresAt: Date.now() + ttlMs,
-    });
 
     return res.json({
       token,
@@ -805,9 +866,13 @@ async function startServer() {
     });
   });
 
-  app.post('/api/auth/logout', requireAuth, (req: AuthedRequest, res: Response) => {
+   app.post('/api/auth/logout', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (req.sessionToken) {
-      activeSessions.delete(req.sessionToken);
+      try {
+        await deleteSession(req.sessionToken);
+      } catch (err) {
+        console.error('LOGOUT ERROR:', err);
+      }
     }
     return res.json({ success: true });
   });
@@ -885,8 +950,8 @@ async function startServer() {
     } catch {
       return res.status(503).json({ error: 'Could not save your new password. Please try again.' });
     }
-    revokeSessionsForUser(user.id);
-    return res.json({ success: true, message: 'Password has been reset. You may now sign in.' });
+      await revokeSessionsForUser(user.id);
+      return res.json({ success: true, message: 'Password has been reset. You may now sign in.' });
   });
 
   app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, res: Response) => {
@@ -1217,7 +1282,7 @@ async function startServer() {
             target.permissions = [];
             target.moduleAccess = normalizedModuleAccess;
           }
-          revokeSessionsForUser(target.id);
+          await revokeSessionsForUser(target.id);
           target.updatedAt = new Date().toISOString();
           addAuditLog(
             actor,
@@ -2377,6 +2442,7 @@ async function startServer() {
         state: getScopedStateForUser(actor),
       });
     } catch (err: unknown) {
+      console.error('DEBUG DB ERROR:', err);
       if (isPostgresError(err)) {
         console.error('Mutation database write failed; database details were suppressed.');
         return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
@@ -2395,6 +2461,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         ws: DEMO_MODE ? false : undefined,
+        hmr: DEMO_MODE ? false : { server: httpServer },
         fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/database/**'] },
       },
       appType: 'spa',
@@ -2408,7 +2475,7 @@ async function startServer() {
     });
   }
 
-  const server = app.listen(PORT, HOST, () => {
+  const server = httpServer.listen(PORT, HOST, () => {
     console.log(`Hussain High School portal running on http://${HOST}:${PORT}`);
   });
   const shutdown = () => {
