@@ -1,3 +1,5 @@
+import { activePeriod } from '../../utils/academicCalendar.ts';
+import { canAccessAdminModule } from '../../utils/adminPermissions.ts';
 import React, { useState } from 'react';
 import { BookOpen, ClipboardList, Printer, Search, Users } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
@@ -22,8 +24,11 @@ const inputClass =
 const panelClass =
   'rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
 
-export const AdminExamsResults: React.FC = () => {
-  const { state, mutate } = useERP();
+export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ openCalendar }) => {
+  const { state, mutate, currentUser } = useERP();
+  const { term } = activePeriod(state);
+  const examClasses = state.classes.filter(c => c.status === 'Active' && c.academicYearId === term?.academicYearId);
+  const canConfigure = canAccessAdminModule(currentUser, 'school-settings', 'manage');
   const [section, setSection] = useState<ExamSection>('overview');
   const [assessmentQuery, setAssessmentQuery] = useState('');
   const [assessmentType, setAssessmentType] = useState('all');
@@ -39,7 +44,7 @@ export const AdminExamsResults: React.FC = () => {
   const [reportClass, setReportClass] = useState('all');
   const [reportStudentId, setReportStudentId] = useState<string | null>(null);
   const [createAssessment, setCreateAssessment] = useState(false);
-  const initialExamClassId = state.classes[0]?.id || '';
+  const initialExamClassId = examClasses[0]?.id || '';
   const initialExamSectionId =
     state.sections.find((item) => item.classId === initialExamClassId)?.id || '';
   const [examTitle, setExamTitle] = useState('');
@@ -581,11 +586,18 @@ export const AdminExamsResults: React.FC = () => {
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">Assessment management</h2>
                 <p className="mt-1 text-[11px] text-slate-500">Administrators can configure and review assessments. Teachers enter marks and publish results.</p>
               </div>
-              <button type="button" onClick={() => setCreateAssessment((open) => !open)} className="min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+              <button type="button" disabled={!term || !examClasses.length} onClick={() => setCreateAssessment((open) => !open)} className="disabled:cursor-not-allowed disabled:opacity-50 min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                 {createAssessment ? 'Close form' : 'Create assessment'}
               </button>
             </div>
-            {createAssessment && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-950">
+              <span>{term ? currentYear?.name + ' · ' + term.name + ' · ' + term.startDate + ' – ' + term.endDate
+                : 'No active term. Ask a school administrator to set a current year and activate a term.'}</span>
+              {term && !examClasses.length && <span>Link a class to this year before creating assessments.</span>}
+              {term && examClasses.length > 0 && state.classes.some(c => !c.academicYearId && c.status === 'Active') && <span>Missing a class? Link it in Academic Calendar.</span>}
+              {canConfigure && <button type="button" onClick={openCalendar} className="font-semibold underline">Academic Calendar</button>}
+            </div>
+            {createAssessment && term && (
               <form
                 className="mt-4 grid gap-3 border-t border-slate-200 pt-4 dark:border-slate-800 sm:grid-cols-2 xl:grid-cols-3"
                 onSubmit={async (event) => {
@@ -617,19 +629,19 @@ export const AdminExamsResults: React.FC = () => {
                   </select>
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Maximum marks
-                  <input className={inputClass} type="number" min={1} value={examMaxMarks} onChange={(event) => setExamMaxMarks(Number(event.target.value))} required />
+                  <input className={inputClass} type="number" min={1} value={examMaxMarks || ''} onChange={(event) => setExamMaxMarks(Number(event.target.value))} required />
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Date
-                  <input className={inputClass} type="date" value={examDate} onChange={(event) => setExamDate(event.target.value)} required />
+                  <input className={inputClass} type="date" min={term.startDate} max={term.endDate} value={examDate} onChange={(event) => setExamDate(event.target.value)} required />
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Class
                   <select className={inputClass} value={examClassId} onChange={(event) => {
                     const nextClassId = event.target.value;
                     setExamClassId(nextClassId);
                     const firstSection = state.sections.find((item) => item.classId === nextClassId);
-                    if (firstSection) setExamSectionId(firstSection.id);
+                    setExamSectionId(firstSection?.id || '');
                   }}>
-                    {state.classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    {examClasses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Section
@@ -643,7 +655,7 @@ export const AdminExamsResults: React.FC = () => {
                   </select>
                 </label>
                 <p className="self-center text-[11px] text-slate-500">Passing threshold: 40% of maximum marks, consistent with the existing configuration workflow.</p>
-                <button type="submit" disabled={!examTitle.trim() || examMaxMarks <= 0} className="min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white hover:bg-[#174a3b] disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="submit" disabled={!examTitle.trim() || examMaxMarks <= 0 || !examSectionId || !examSubjectId} className="min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white hover:bg-[#174a3b] disabled:cursor-not-allowed disabled:opacity-50">
                   Save assessment
                 </button>
               </form>

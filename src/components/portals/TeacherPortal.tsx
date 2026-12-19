@@ -1,3 +1,4 @@
+import { activePeriod } from '../../utils/academicCalendar.ts';
 import React, { useState, useEffect } from 'react';
 import {
   BookOpen,
@@ -970,6 +971,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   // 4. CREATE QUIZZES & ASSIGNMENTS
   // ---------------------------------------------------------------------------
   if (activeTab === 'assessments') {
+    const { year, term } = activePeriod(state);
     const handleCreateQuiz = async (e: React.FormEvent) => {
       e.preventDefault();
       const ta = myAssignments.find((a) => a.id === quizAssignmentId) || myAssignments[0];
@@ -1006,6 +1008,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
             Create Quiz, Assignment, CP, Midterm or Final Marks
           </h2>
+          <p>{term ? year?.name + ' · ' + term.name + ' · ' + term.startDate + ' – ' + term.endDate
+            : 'Ask a school administrator to activate an academic term before creating assessments.'}</p>
           <div>
             <label className="block font-medium mb-1">Assigned Class & Subject</label>
             <select
@@ -1067,7 +1071,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               <label className="block font-medium mb-1">Due Date</label>
               <input
                 type="date"
-                value={quizDueDate}
+                min={term?.startDate} max={term?.endDate} value={quizDueDate}
                 onChange={(e) => setQuizDueDate(e.target.value)}
                 className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 required
@@ -1085,8 +1089,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             />
           </div>
           <button
-            type="submit"
-            className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
+            type="submit" disabled={!term}
+            className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer disabled:opacity-50"
           >
             Create Assessment &amp; Open Marks Sheet
           </button>

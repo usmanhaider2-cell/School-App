@@ -1,3 +1,5 @@
+import { activePeriod, assessmentCalendarError } from './src/utils/academicCalendar.ts';
+import { changeCalendar } from './src/server/academicCalendar.ts';
 import 'dotenv/config';
 import http from 'http';
 import express, { Request, Response, NextFunction } from 'express';
@@ -32,6 +34,9 @@ import {
 import type { CredentialRecord } from './src/server/credentials.ts';
 import { closeDatabasePool, getDatabasePool } from './src/server/database.ts';
 import {
+  insertSection,
+  CalendarConflict,
+  RecordConflict,
   loadPostgresStorage,
   persistPostgresStorage,
   type PersistedStorage,
@@ -214,6 +219,7 @@ function getAdminMutationRequirements(
       return [{ module: 'announcements', level: 'view' }];
     case 'MARK_NOTIFICATIONS_READ':
       return [{ module: 'notifications', level: 'view' }];
+    case 'UPDATE_CALENDAR':
     case 'UPDATE_SCHOOL_SETTINGS':
       return [{ module: 'school-settings', level: 'manage' }];
     default:
@@ -270,7 +276,9 @@ function loadDatabase(): PersistedStorage {
 
 async function persistDatabase(storage: PersistedStorage): Promise<void> {
   if (DEMO_MODE) return;
-  await persistPostgresStorage(getDatabasePool(), storage);
+  const startedAt = Date.now();
+  const changedRows = await persistPostgresStorage(getDatabasePool(), storage, dbStorage.erp);
+  console.log('DB SAVE ' + (Date.now() - startedAt) + 'ms rows=' + changedRows);
 }
 
 async function saveDatabase(): Promise<void> {
@@ -397,8 +405,8 @@ function getScopedStateForUser(user: User): ERPDatabaseState {
     const adminState: ERPDatabaseState = {
       ...erp,
       schoolSettings: safeSchoolSettings,
-      academicYears: canViewAcademics || canViewExams ? erp.academicYears : [],
-      academicTerms: canViewAcademics || canViewExams ? erp.academicTerms : [],
+      academicYears: canViewAcademics || canViewExams || canView('school-settings') ? erp.academicYears : [],
+      academicTerms: canViewAcademics || canViewExams || canView('school-settings') ? erp.academicTerms : [],
       users: allowedUsers,
       studentProfiles,
       teacherProfiles: canViewTeachers || canViewAcademics ? erp.teacherProfiles : [],
@@ -636,6 +644,7 @@ async function startServer() {
       return;
     }
 
+    const queuedAt = Date.now();
     const previousRequest = apiRequestTail;
     let releaseRequest!: () => void;
     const thisRequest = new Promise<void>((resolve) => {
@@ -644,6 +653,16 @@ async function startServer() {
     apiRequestTail = previousRequest.then(() => thisRequest);
     await previousRequest;
 
+    if (res.destroyed) {
+      releaseRequest();
+      return;
+    }
+    const waited = Date.now() - queuedAt;
+    const operation = _req.body?.action === 'CREATE_SECTION' ? 'CREATE_SECTION' : 'API';
+    res.once('finish', () => {
+      console.log(operation + ' queue=' + waited + 'ms total=' + (Date.now() - queuedAt) +
+        'ms status=' + res.statusCode);
+    });
     let released = false;
     const release = () => {
       if (released) return;
@@ -659,7 +678,6 @@ async function startServer() {
       console.log(`DB LOAD for ${_req.method} ${_req.path}: ${Date.now() - loadStartedAt}ms`);
       next();
     } catch (error) {
-      console.error("LOGIN DB ERROR:", error);
       console.error('PostgreSQL request load failed; database details were suppressed.');
       res.status(503).json({ error: 'The school database is temporarily unavailable.' });
       release();
@@ -1429,7 +1447,7 @@ async function startServer() {
         case 'CREATE_SECTION': {
           if (actor.role !== 'Admin') return res.status(403).json({ error: 'Admin permission required.' });
           const { classId, name, classTeacherId, capacity, room } = payload;
-          if (!classId || !name) return res.status(400).json({ error: 'Class and section name are required.' });
+          if (!classId || typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Class and section name are required.' });
           if (!erp.classes.some((schoolClass) => schoolClass.id === classId)) {
             return res.status(400).json({ error: 'Select an existing class.' });
           }
@@ -1442,16 +1460,25 @@ async function startServer() {
           if (erp.sections.some((s) => s.classId === classId && s.name.toLowerCase() === String(name).trim().toLowerCase())) {
             return res.status(400).json({ error: `Section "${name}" already exists in this class.` });
           }
-          erp.sections.push({
-            id: `sec-${Date.now()}`,
+          if (!Number.isSafeInteger(Number(capacity ?? 0)) || Number(capacity ?? 0) < 0 || Number(capacity ?? 0) > 2147483647) {
+            return res.status(400).json({ error: 'Enter a valid section capacity.' });
+          }
+          const section = {
+            id: `sec-${crypto.randomUUID()}`,
             classId,
             name: String(name).trim(),
             classTeacherId: String(classTeacherId || ''),
             capacity: Number(capacity || 0),
             room: String(room || '').trim(),
-          });
+          };
           addAuditLog(actor, 'Created Class Section', 'Academic Management', `${classId} · ${name}`, 'Added new section to class.');
-          break;
+          if (!DEMO_MODE && !(await insertSection(getDatabasePool(), section, erp.auditLogs[0]))) {
+            erp.auditLogs.shift();
+            return res.status(409).json({ error: 'This section already exists. Refresh to see it.' });
+          }
+          erp.sections.push(section);
+          return res.json({ success: true, state: getScopedStateForUser(actor) });
+
         }
 
         case 'CREATE_SUBJECT': {
@@ -1557,6 +1584,10 @@ async function startServer() {
               (r) => r.studentId === item.studentId && r.classId === classId && r.sectionId === sectionId && r.date === date
             );
             if (existing) {
+              // A full roster submission shouldn't replace unchanged authors or timestamps.
+              if (existing.status === item.status &&
+                  existing.remarks === String(item.remarks || '') &&
+                  existing.sessionState === (sessionState || 'Saved')) continue;
               if (existing.status !== item.status && actor.role === 'Admin' && item.amendReason) {
                 erp.attendanceAmendments.unshift({
                   id: `amd-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -1608,7 +1639,7 @@ async function startServer() {
             return res.status(403).json({ error: 'Unauthorized to create assessments.' });
           }
           const { title, type, classId, sectionId, subjectId, maxMarks, passMarks, scheduledDate, dueDate, instructions } = payload;
-          const activeTerm = erp.academicTerms.find((term) => term.isActive);
+          const { term: activeTerm } = activePeriod(erp);
           if (!title || !classId || !sectionId || !subjectId || !maxMarks || !scheduledDate || !dueDate) {
             return res.status(400).json({ error: 'Assessment title, class, section, subject, maximum marks, and dates are required.' });
           }
@@ -1635,9 +1666,8 @@ async function startServer() {
               return res.status(403).json({ error: 'You are not assigned to create assessments for this class section and subject.' });
             }
           }
-          if (!activeTerm) {
-            return res.status(400).json({ error: 'Configure an active academic term before creating assessments.' });
-          }
+          const calendarError = assessmentCalendarError(erp, classId, scheduledDate, dueDate);
+          if (calendarError || !activeTerm) return res.status(400).json({ error: calendarError });
           if (
             Number(maxMarks) <= 0 ||
             !Number.isFinite(Number(passMarks)) ||
@@ -1725,6 +1755,9 @@ async function startServer() {
               (m) => m.assessmentId === assessmentId && m.studentId === entry.studentId
             );
             if (existing) {
+              if (existing.obtainedMarks === numMarks && existing.grade === grade &&
+                  existing.teacherRemarks === String(entry.teacherRemarks || '') &&
+                  existing.remarksVisibleToStudent === (entry.remarksVisibleToStudent !== false)) continue;
               existing.obtainedMarks = numMarks;
               existing.grade = grade;
               existing.teacherRemarks = String(entry.teacherRemarks || '');
@@ -2425,11 +2458,22 @@ async function startServer() {
           break;
         }
 
+        case 'UPDATE_CALENDAR': {
+          if (!canAccessAdminModule(actor, 'school-settings', 'manage')) {
+            return res.status(403).json({ error: 'Calendar management access required.' });
+          }
+          const error = changeCalendar(erp, actor, payload ?? {});
+          if (error) return res.status(400).json({ error });
+          addAuditLog(actor, 'Updated Academic Calendar', 'School Settings', erp.schoolSettings.name,
+            [payload.operation, payload.yearId, payload.id, payload.name].filter(v => typeof v === 'string').join(' · '));
+          break;
+        }
+
         case 'UPDATE_SCHOOL_SETTINGS': {
           if (actor.role !== 'Admin') {
             return res.status(403).json({ error: 'Only Administrators can modify school settings.' });
           }
-          Object.assign(erp.schoolSettings, payload, { updatedAt: new Date().toISOString() });
+          Object.assign(erp.schoolSettings, payload, { currentAcademicYearId: erp.schoolSettings.currentAcademicYearId, updatedAt: new Date().toISOString() });
           addAuditLog(actor, 'Updated Institutional Settings', 'School Settings', erp.schoolSettings.name, 'Updated school configuration and policy flags.');
           break;
         }
@@ -2444,7 +2488,7 @@ async function startServer() {
         state: getScopedStateForUser(actor),
       });
     } catch (err: unknown) {
-      console.error('DEBUG DB ERROR:', err);
+      if (err instanceof CalendarConflict || err instanceof RecordConflict) return res.status(409).json({ error: err.message });
       if (isPostgresError(err)) {
         console.error('Mutation database write failed; database details were suppressed.');
         return res.status(503).json({ error: 'The school database is temporarily unavailable.' });

@@ -120,7 +120,9 @@ function rowsFor<T>(
 
 async function readTables(client: DatabaseClient): Promise<Map<TableName, Record<string, unknown>[]>> {
   const tables = new Map<TableName, Record<string, unknown>[]>();
-  for (const table of TABLE_NAMES) {
+  // Only identifiers from the static schema are interpolated. Preserve the
+  // per-table ordering while fetching the snapshot in one network round trip.
+  const queries = TABLE_NAMES.map((table) => {
     const ordering = table === 'challan_items'
       ? ' ORDER BY challan_id, id'
       : table === 'cash_handover_history'
@@ -130,9 +132,18 @@ async function readTables(client: DatabaseClient): Promise<Map<TableName, Record
           : table === 'announcement_reads'
             ? ' ORDER BY announcement_id, user_id'
             : '';
-    const result = await client.query(`SELECT * FROM public."${table}"${ordering}`);
-    tables.set(table, result.rows);
+    return `SELECT '${table}' AS source_table, COALESCE(json_agg(items), '[]'::json) AS records
+            FROM (SELECT *, xmin::text AS __revision FROM public."${table}"${ordering}) AS items`;
+  });
+  const result = await client.query(queries.join(' UNION ALL '));
+  for (const row of result.rows) {
+    const table = row.source_table as TableName;
+    if (!TABLE_NAMES.includes(table) || !Array.isArray(row.records) || tables.has(table)) {
+      throw new Error('Invalid school database snapshot.');
+    }
+    tables.set(table, row.records);
   }
+  if (tables.size !== TABLE_NAMES.length) throw new Error('Incomplete school database snapshot.');
   return tables;
 }
 
@@ -281,12 +292,38 @@ function assembleStorage(tables: Map<TableName, Record<string, unknown>[]>): Per
   return { erp, credentials, signupLinks };
 }
 
+export class CalendarConflict extends Error {}
+
+async function calendarSnapshot(client: DatabaseClient) {
+  const result = await client.query(`
+    SELECT jsonb_build_array(
+      (SELECT current_academic_year_id FROM public.schools),
+      (SELECT jsonb_agg(y ORDER BY id) FROM public.academic_years y),
+      (SELECT jsonb_agg(t ORDER BY id) FROM public.academic_terms t),
+      (SELECT jsonb_agg(jsonb_build_array(id, academic_year_id) ORDER BY id) FROM public.classes),
+      (SELECT jsonb_agg(jsonb_build_array(id, term_id, scheduled_date, due_date) ORDER BY id) FROM public.assessments)
+    )::text AS snapshot
+  `);
+  return String(result.rows[0]?.snapshot);
+}
+
 export async function loadPostgresStorage(pool: DatabasePool): Promise<PersistedStorage> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const tables = await readTables(client);
+    const versions = new Map<string, string>();
+    for (const [table, rows] of tables) {
+      for (const row of rows) {
+        if (typeof row.__revision !== 'string') throw new Error('Missing row version.');
+        versions.set(key(table, row), row.__revision);
+        delete row.__revision;
+      }
+    }
     const storage = assembleStorage(tables);
+    baselines.set(storage.erp, {
+      source: JSON.stringify(storage), versions, calendar: await calendarSnapshot(client),
+    });
     await client.query('COMMIT');
     return storage;
   } catch (error) {
@@ -301,74 +338,152 @@ export async function loadPostgresStorage(pool: DatabasePool): Promise<Persisted
   }
 }
 
-async function removeStaleAccessRows(
-  client: DatabaseClient,
-  table: 'user_permissions' | 'user_module_access',
-  rows: Record<string, unknown>[]
-): Promise<void> {
-  const expected = new Set(rows.map((row) =>
-    JSON.stringify(table === 'user_permissions'
-      ? [row.user_id, row.permission]
-      : [row.user_id, row.module])
-  ));
-  const keyColumn = table === 'user_permissions' ? 'permission' : 'module';
-  const existing = await client.query(`SELECT user_id, "${keyColumn}" FROM public."${table}"`);
-  for (const row of existing.rows) {
-    const key = JSON.stringify([row.user_id, row[keyColumn]]);
-    if (!expected.has(key)) {
-      await client.query(
-        `DELETE FROM public."${table}" WHERE user_id = $1 AND "${keyColumn}" = $2`,
-        [row.user_id, row[keyColumn]]
-      );
-    }
-  }
+type Row = Record<string, unknown>;
+type Baseline = {
+  source: string;
+  versions: Map<string, string>;
+  calendar: string;
+};
+
+// Each request gets its own immutable comparison point. Never expose row
+// versions, credentials or the comparison data in a client response.
+const baselines = new WeakMap<ERPDatabaseState, Baseline>();
+export class RecordConflict extends Error {
+  constructor() { super('Another session changed this record. Refresh and try again.'); }
 }
 
-async function upsertRows(
-  client: DatabaseClient,
-  table: TableName,
-  rows: Record<string, unknown>[]
-): Promise<void> {
-  const columns = TABLE_COLUMNS[table];
-  const primaryKeys = PRIMARY_KEY_COLUMNS[table];
-  const updates = columns.filter((column) => !primaryKeys.includes(column));
-  const columnSql = columns.map((column) => `"${column}"`).join(', ');
-  const valuesSql = columns.map((_column, index) => `$${index + 1}`).join(', ');
-  const conflictSql = primaryKeys.map((column) => `"${column}"`).join(', ');
-  const actionSql = updates.length
-    ? `DO UPDATE SET ${updates.map((column) => `"${column}" = EXCLUDED."${column}"`).join(', ')}`
-    : 'DO NOTHING';
-  const sql = `INSERT INTO public."${table}" (${columnSql}) VALUES (${valuesSql}) ON CONFLICT (${conflictSql}) ${actionSql}`;
-  for (const row of rows) {
-    await client.query(sql, columns.map((column) => row[column]));
+function key(table: TableName, row: Row) {
+  return JSON.stringify([table, ...PRIMARY_KEY_COLUMNS[table].map(column => row[column])]);
+}
+
+function relationalRows(source: string, now: Date) {
+  const digest = crypto.createHash('sha256').update(source).digest('hex');
+  const plan = createMigrationPlan(JSON.parse(source), digest, now);
+  // The import script temporarily clears this FK. Live transactions have
+  // deferred constraints and write the parent before payments and mappings.
+  const links = new Map(plan.paymentHandoverLinks.map(link => [link.paymentId, link.handoverId]));
+  for (const row of plan.rows.payments) row.cash_handover_id = links.get(String(row.id)) ?? null;
+  return plan.rows;
+}
+
+type Batch = { table: TableName; kind: 'insert' | 'update' | 'delete'; columns: string[]; rows: Row[] };
+
+function changes(source: string, original?: Baseline) {
+  // Generated read-receipt dates must be identical on both sides.
+  const now = new Date();
+  const after = relationalRows(source, now);
+  const before = original && relationalRows(original.source, now);
+  const batches: Batch[] = [];
+  // The importer handles the two mapping/history tables after its main pass.
+  const order: TableName[] = [...IMPORT_ORDER, 'cash_handover_payments', 'cash_handover_history'];
+  for (const table of order) {
+    const old = new Map<string, Row>();
+    for (const row of before?.[table] ?? []) old.set(key(table, row), row);
+    const inserts: Row[] = [];
+    const updates = new Map<string, Batch>();
+    for (const row of after[table]) {
+      const id = key(table, row);
+      const previous = old.get(id);
+      if (!previous) {
+        inserts.push(row);
+        continue;
+      }
+      old.delete(id);
+      const columns = TABLE_COLUMNS[table].filter(column => previous[column] !== row[column]);
+      if (!columns.length) continue;
+      const group = columns.join(',');
+      if (!updates.has(group)) updates.set(group, { table, kind: 'update', columns, rows: [] });
+      updates.get(group)!.rows.push(row);
+    }
+    // Only collections that support explicit revocation/consumption can delete.
+    // Never infer deletion of an academic or financial record from a missing row.
+    if (old.size) {
+      if (!['user_module_access', 'user_permissions', 'signup_verifications'].includes(table)) {
+        throw new Error('Unexpected removal from ' + table);
+      }
+      batches.push({ table, kind: 'delete', columns: [], rows: [...old.values()] });
+    }
+    batches.push(...updates.values());
+    if (inserts.length) batches.push({ table, kind: 'insert', columns: [...TABLE_COLUMNS[table]], rows: inserts });
+  }
+  return batches;
+}
+
+async function writeBatch(client: DatabaseClient, batch: Batch, versions: Map<string, string>) {
+  const { table, kind, columns } = batch;
+  const keys = PRIMARY_KEY_COLUMNS[table];
+  const relation = `public."${table}"`;
+  const returning = keys.map(column => `dst."${column}"`).join(', ') + ', dst.xmin::text AS revision';
+  // All identifiers come from the fixed schema. Record values are bound parameters.
+  for (let i = 0; i < batch.rows.length; i += 250) {
+    const rows = batch.rows.slice(i, i + 250);
+    let result: DatabaseQueryResult;
+    if (kind === 'insert') {
+      const values: unknown[] = [];
+      const tuples = rows.map(row => '(' + columns.map(col => '$' + values.push(row[col])).join(', ') + ')');
+      const names = columns.map(col => `"${col}"`).join(', ');
+      result = await client.query(
+        `INSERT INTO ${relation} AS dst (${names}) VALUES ${tuples.join(', ')}
+         ON CONFLICT DO NOTHING RETURNING ${returning}`, values
+      );
+    } else {
+      const input = rows.map(row => {
+        const revision = versions.get(key(table, row));
+        if (!revision) throw new RecordConflict();
+        const fields = Object.fromEntries([...keys, ...columns].map(col => [col, row[col]]));
+        return { revision, fields };
+      });
+      const match = keys.map(col => `dst."${col}" = src."${col}"`).join(' AND ');
+      const set = columns.map(col => `"${col}" = src."${col}"`).join(', ');
+      const command = kind === 'delete'
+        ? `DELETE FROM ${relation} AS dst USING`
+        : `UPDATE ${relation} AS dst SET ${set} FROM`;
+      result = await client.query(
+        `${command} jsonb_array_elements($1::jsonb) AS item(data)
+         CROSS JOIN LATERAL jsonb_populate_record(NULL::${relation}, item.data->'fields') AS src
+         WHERE ${match} AND dst.xmin::text = (item.data->>'revision')
+         RETURNING ${returning}`, [JSON.stringify(input)]
+      );
+    }
+    if (result.rows.length !== rows.length) throw new RecordConflict();
+    for (const row of result.rows) {
+      if (kind === 'delete') versions.delete(key(table, row));
+      else versions.set(key(table, row), String(row.revision));
+    }
   }
 }
 
 export async function persistPostgresStorage(
   pool: DatabasePool,
-  storage: PersistedStorage
-): Promise<void> {
+  storage: PersistedStorage,
+  loadedState: ERPDatabaseState = storage.erp
+): Promise<number> {
+  const original = baselines.get(loadedState);
   const source = JSON.stringify(storage);
-  const digest = crypto.createHash('sha256').update(source).digest('hex');
-  const plan = createMigrationPlan(storage, digest);
+  if (original?.source === source) return 0;
+  const batches = changes(source, original);
+  if (!batches.length) return 0;
+
+  const versions = new Map(original?.versions);
   const client = await pool.connect();
   let transactionStarted = false;
   try {
     await client.query('BEGIN');
     transactionStarted = true;
     await client.query('SET CONSTRAINTS ALL DEFERRED');
-    await removeStaleAccessRows(client, 'user_permissions', plan.rows.user_permissions);
-    await removeStaleAccessRows(client, 'user_module_access', plan.rows.user_module_access);
-    for (const table of IMPORT_ORDER) {
-      await upsertRows(client, table, plan.rows[table]);
+    if (original) {
+      await client.query('SELECT id FROM public.schools FOR UPDATE');
+      if (original.calendar !== await calendarSnapshot(client)) {
+        throw new CalendarConflict('Calendar data changed. Refresh and try again.');
+      }
     }
-    for (const link of plan.paymentHandoverLinks) {
-      await client.query(
-        'UPDATE public."payments" SET cash_handover_id = $1 WHERE id = $2',
-        [link.handoverId, link.paymentId]
-      );
-    }
+    for (const batch of batches) await writeBatch(client, batch, versions);
+    const calendarChanged = batches.some(batch =>
+      ['schools','academic_years','academic_terms','classes','assessments'].includes(batch.table));
+    const calendar = !original || calendarChanged ? await calendarSnapshot(client) : original.calendar;
     await client.query('COMMIT');
+    baselines.set(storage.erp, { source, versions, calendar });
+    return batches.reduce((count, batch) => count + batch.rows.length, 0);
   } catch (error) {
     if (transactionStarted) {
       try {
@@ -383,3 +498,23 @@ export async function persistPostgresStorage(
   }
 }
 
+
+// A section and its audit entry are one atomic insert, even across app instances.
+export async function insertSection(pool: DatabasePool, section: ClassSection, log: AuditLogEntry) {
+  const result = await pool.query(
+    `WITH added AS (
+       INSERT INTO public.sections (id, class_id, name, class_teacher_id, capacity, room)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (class_id, lower(name)) DO NOTHING
+       RETURNING id
+     )
+     INSERT INTO public.audit_logs
+       (id, actor_id, actor_name, actor_role, action, module, target_ref, details, created_at)
+     SELECT $7, $8, $9, $10, $11, $12, $13, $14, $15 FROM added
+     RETURNING id`,
+    [section.id, section.classId, section.name, section.classTeacherId || null, section.capacity,
+      section.room, log.id, log.actorId, log.actorName, log.actorRole, log.action, log.module,
+      log.targetRef, log.details, log.createdAt]
+  );
+  return result.rows.length === 1;
+}

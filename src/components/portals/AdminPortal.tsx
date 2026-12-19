@@ -175,6 +175,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   const [newClassGrade, setNewClassGrade] = useState(0);
   const [newClassRoom, setNewClassRoom] = useState('');
   const [newSecClassId, setNewSecClassId] = useState('');
+  const [savingSection, setSavingSection] = useState(false);
   const [newSecName, setNewSecName] = useState('');
   const [newSecTeacherId, setNewSecTeacherId] = useState('');
 
@@ -2559,16 +2560,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await mutate(
-                    'CREATE_SECTION',
-                    {
-                      classId: newSecClassId,
-                      name: newSecName,
-                      classTeacherId: newSecTeacherId,
-                      room: '',
-                    },
-                    'Section Added'
-                  );
+                  if (savingSection) return;
+                  setSavingSection(true);
+                  try {
+                    const result = await mutate(
+                      'CREATE_SECTION',
+                      {
+                        classId: newSecClassId,
+                        name: newSecName,
+                        classTeacherId: newSecTeacherId,
+                        room: '',
+                      },
+                      'Section Added'
+                    );
+                    if (result.ok) setNewSecName('');
+                  } finally {
+                    setSavingSection(false);
+                  }
                 }}
                 className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs"
               >
@@ -2576,6 +2584,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Class</label>
                   <select
+                    disabled={savingSection}
                     value={newSecClassId}
                     onChange={(e) => setNewSecClassId(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
@@ -2593,6 +2602,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Section Name</label>
                   <input
                     type="text"
+                    disabled={savingSection}
                     value={newSecName}
                     onChange={(e) => setNewSecName(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
@@ -2602,6 +2612,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Class Teacher</label>
                   <select
+                    disabled={savingSection}
                     value={newSecTeacherId}
                     onChange={(e) => setNewSecTeacherId(e.target.value)}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
@@ -2615,10 +2626,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   </select>
                 </div>
                 <button
+                  disabled={savingSection}
                   type="submit"
                   className="w-full py-2 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
                 >
-                  Add Section
+                  {savingSection ? 'Saving section…' : 'Add Section'}
                 </button>
               </form>
             </div>
@@ -3441,7 +3453,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   // ---------------------------------------------------------------------------
   // 5. EXAMINATIONS, MARK REVIEW & REPORT CARDS
   // ---------------------------------------------------------------------------
-  if (activeTab === 'exams') return <AdminExamsResults />;
+  if (activeTab === 'exams') return <AdminExamsResults openCalendar={() => setActiveTab('school-settings')} />;
 
   // ---------------------------------------------------------------------------
   // 6. FINANCE (FEES, CHALLANS, PAYMENTS, FINES)

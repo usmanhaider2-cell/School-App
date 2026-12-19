@@ -1,3 +1,4 @@
+import { AcademicCalendar } from './AcademicCalendar.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   User as UserIcon,
@@ -1452,6 +1453,8 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
     };
 
     return (
+      <>
+      <AcademicCalendar />
       <form
         onSubmit={handleSaveSettings}
         className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 space-y-6 max-w-4xl"
@@ -1592,6 +1595,7 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
           Save School Settings
         </button>
       </form>
+      </>
     );
   }
 
