@@ -3098,7 +3098,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                           classId: activeSec.classId,
                           sectionId: activeSec.id,
                           date: attDate,
-                          sessionState: 'Submitted',
+                          sessionState: 'Saved',
                           entries,
                         },
                         `Attendance saved for ${activeCls?.name} (${activeSec.name})`

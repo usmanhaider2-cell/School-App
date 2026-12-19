@@ -39,7 +39,7 @@ import {
 
 
 const DEMO_MODE = process.argv.includes('--demo');
-const PORT = DEMO_MODE ? 3002 : 3001;
+const PORT = DEMO_MODE ? 3002 : Number(process.env.PORT || 3001);
 const HOST = DEMO_MODE ? '127.0.0.1' : '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.SCHOOL_DATA_DIR || 'data');
 const DB_FILE = path.join(DATA_DIR, 'northstar_erp_db.json');
@@ -654,7 +654,9 @@ async function startServer() {
     res.once('close', release);
 
     try {
+      const loadStartedAt = Date.now();
       dbStorage = await loadPostgresStorage(getDatabasePool());
+      console.log(`DB LOAD for ${_req.method} ${_req.path}: ${Date.now() - loadStartedAt}ms`);
       next();
     } catch (error) {
       console.error("LOGIN DB ERROR:", error);
