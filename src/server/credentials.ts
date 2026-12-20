@@ -27,3 +27,12 @@ export function passwordMeetsRequirements(password: string): boolean {
     /[A-Z]/.test(password) &&
     /\d/.test(password);
 }
+
+// Keep the original scrypt format while avoiding synchronous login work on the event loop.
+export async function verifyLoginPassword(password: string, salt?: string, expected?: string) {
+  const digest = await new Promise<Buffer>((resolve, reject) =>
+    crypto.scrypt(password, salt ?? '0'.repeat(32), 64, (error, value) =>
+      error ? reject(error) : resolve(value)));
+  return !!expected && /^[0-9a-f]{128}$/.test(expected) &&
+    crypto.timingSafeEqual(digest, Buffer.from(expected, 'hex'));
+}

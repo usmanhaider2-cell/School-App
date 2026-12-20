@@ -18,9 +18,9 @@ import {
 import { useERP } from '../../context/ERPContext.tsx';
 import { SchoolLogo } from '../ui/SchoolLogo.tsx';
 import { Sidebar, getRoleNavigationItems } from './Sidebar.tsx';
-import { AdminPortal } from '../portals/AdminPortal.tsx';
-import { TeacherPortal } from '../portals/TeacherPortal.tsx';
-import { StudentPortal } from '../portals/StudentPortal.tsx';
+const AdminPortal = React.lazy(() => import('../portals/AdminPortal.tsx').then(m => ({ default: m.AdminPortal })));
+const TeacherPortal = React.lazy(() => import('../portals/TeacherPortal.tsx').then(m => ({ default: m.TeacherPortal })));
+const StudentPortal = React.lazy(() => import('../portals/StudentPortal.tsx').then(m => ({ default: m.StudentPortal })));
 import {
   AccountProfile,
   AdminDashboard,
@@ -33,6 +33,8 @@ import {
   getAdminModuleAccessLevel,
   isFullAccessAdmin,
 } from '../../utils/adminPermissions.ts';
+
+type SearchResult = { label: string; sub: string; tab: string; studentId?: string };
 
 function isAdminTabAllowed(
   tab: string,
@@ -62,11 +64,13 @@ export const AppShell: React.FC = () => {
     mutate,
     darkMode,
     toggleDarkMode,
+    isMutating,
     toasts,
     removeToast,
   } = useERP();
 
   const [activeTab, setActiveTab] = useState('overview');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -103,6 +107,7 @@ export const AppShell: React.FC = () => {
         .filter((item) => item.id !== 'fee-collection' || state.schoolSettings.teacherFeeCollectionEnabled)
         .filter((item) =>
           currentUser?.role !== 'Admin' ||
+          (['documents', 'finance'].includes(item.id) && isFullAccessAdmin(currentUser)) ||
           ADMIN_ACCESS_MODULES.some(({ id }) => id === item.id && canAccessAdminModule(currentUser, id))
         ),
     [currentUser, unreadNotifCount, openFeedbackCount, state.schoolSettings.teacherFeeCollectionEnabled]
@@ -118,7 +123,7 @@ export const AppShell: React.FC = () => {
     getAdminModuleAccessLevel(currentUser, activeAdminModule.id) === 'view'
   );
   const disableAdminInteractions =
-    activeAdminTabIsReadOnly && safeActiveTab !== 'notifications';
+    activeAdminTabIsReadOnly && safeActiveTab !== 'notifications' && safeActiveTab !== 'student-profiles';
   const showNotifications = currentUser?.role !== 'Admin' ||
     canAccessAdminModule(currentUser, 'notifications');
 
@@ -155,10 +160,11 @@ export const AppShell: React.FC = () => {
   }, []);
 
   // Global search results scoped strictly to the user's authorized state
+  const userIndex = useMemo(() => new Map(state.users.map(u => [u.id, u])), [state.users]);
   const searchResults = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
     if (!q) return [];
-    const results: Array<{ label: string; sub: string; tab: string }> = [];
+    const results: SearchResult[] = [];
 
     navItems.forEach((item) => {
       if (
@@ -171,7 +177,7 @@ export const AppShell: React.FC = () => {
 
     if (currentUser?.role === 'Admin' || currentUser?.role === 'Teacher') {
       state.studentProfiles.forEach((sp) => {
-        const u = state.users.find((usr) => usr.id === sp.userId);
+        const u = userIndex.get(sp.userId);
         if (
           u?.fullName.toLowerCase().includes(q) ||
           sp.admissionNo.toLowerCase().includes(q) ||
@@ -180,6 +186,7 @@ export const AppShell: React.FC = () => {
           results.push({
             label: `${u?.fullName} (${sp.admissionNo})`,
             sub: 'Student Record',
+            studentId: sp.userId,
             tab: currentUser.role === 'Admin'
               ? canAccessAdminModule(currentUser, 'student-profiles')
                 ? 'student-profiles'
@@ -196,7 +203,7 @@ export const AppShell: React.FC = () => {
 
     if (currentUser?.role === 'Admin') {
       state.teacherProfiles.forEach((tp) => {
-        const u = state.users.find((usr) => usr.id === tp.userId);
+        const u = userIndex.get(tp.userId);
         if (
           u?.fullName.toLowerCase().includes(q) ||
           tp.employeeId.toLowerCase().includes(q) ||
@@ -247,7 +254,17 @@ export const AppShell: React.FC = () => {
     });
 
     return results.slice(0, 8);
-  }, [globalSearch, navItems, state, currentUser]);
+  }, [globalSearch, navItems, state, currentUser, userIndex]);
+
+  const openSearchResult = (result: SearchResult) => {
+    if (result.tab === 'student-profiles' && result.studentId) {
+      setSelectedStudentId(result.studentId);
+    }
+    setActiveTab(result.tab);
+    setGlobalSearch('');
+    setSearchExpanded(false);
+    setSelectedSearchIdx(0);
+  };
 
   const recentNotifications = useMemo(
     () =>
@@ -259,6 +276,8 @@ export const AppShell: React.FC = () => {
 
   return (
     <div className="workspace min-h-screen bg-[var(--bg-canvas)] text-[var(--color-text-primary)] flex">
+      <a className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:bg-white focus:text-black focus:p-3" href="#workspace-main">Skip to main content</a>
+      {isMutating && <div role="status" className="fixed top-3 left-1/2 z-[100] -translate-x-1/2 rounded-xl bg-[#173b31] px-4 py-2 text-sm text-white shadow-md">Saving changes…</div>}
       <Sidebar
         schoolName={state.schoolSettings.name}
         userRole={currentUser?.role || 'Student'}
@@ -289,11 +308,11 @@ export const AppShell: React.FC = () => {
             </button>
             <div className="flex min-w-0 items-center gap-2 text-xs sm:text-sm">
               <SchoolLogo size="sm" className="h-8 w-7 rounded bg-white p-0.5" />
-              <span className="font-medium text-[#64748B] dark:text-slate-400 hidden sm:inline">
+              <span className="font-medium text-[#475569] dark:text-slate-400 hidden sm:inline">
                 {state.schoolSettings.name || 'Hussain High School'}
               </span>
               <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
-              <span className="font-medium text-[#64748B] dark:text-slate-400 hidden md:inline">
+              <span className="font-medium text-[#475569] dark:text-slate-400 hidden md:inline">
                 {currentUser?.role} Portal
               </span>
               <span className="text-slate-300 dark:text-slate-700 hidden md:inline">/</span>
@@ -314,6 +333,7 @@ export const AppShell: React.FC = () => {
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
+                aria-label="Search school records"
                 type="text"
                 value={globalSearch}
                 onFocus={() => setSearchExpanded(true)}
@@ -336,15 +356,13 @@ export const AppShell: React.FC = () => {
                     );
                   } else if (e.key === 'Enter' && searchResults[selectedSearchIdx]) {
                     e.preventDefault();
-                    setActiveTab(searchResults[selectedSearchIdx].tab);
-                    setGlobalSearch('');
-                    setSearchExpanded(false);
+                    openSearchResult(searchResults[selectedSearchIdx]);
                   }
                 }}
                 placeholder="Search students, classes, or pages..."
                 className="w-full min-w-0 pl-8 pr-12 max-sm:pr-0 py-1.5 text-xs bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#1e5b48]"
               />
-              <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 pointer-events-none">
+              <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-600 dark:text-slate-300 pointer-events-none">
                 ⌘K
               </span>
 
@@ -363,11 +381,8 @@ export const AppShell: React.FC = () => {
                       <button
                         key={idx}
                         type="button"
-                        onMouseDown={() => {
-                          setActiveTab(res.tab);
-                          setGlobalSearch('');
-                          setSearchExpanded(false);
-                        }}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => openSearchResult(res)}
                         className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between border-b last:border-b-0 border-slate-100 dark:border-slate-800 cursor-pointer ${
                           idx === selectedSearchIdx
                             ? 'bg-blue-50/80 dark:bg-slate-800 text-[#1e5b48] dark:text-blue-400'
@@ -502,7 +517,7 @@ export const AppShell: React.FC = () => {
                   <div className="font-semibold text-slate-900 dark:text-white leading-none">
                     {currentUser?.fullName}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{currentUser?.role}</div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">{currentUser?.role}</div>
                 </div>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
               </button>
@@ -559,7 +574,8 @@ export const AppShell: React.FC = () => {
         </header>
 
         {/* Main Portal Workspace */}
-        <main className="ui-page flex-1 p-3 sm:p-5 lg:p-8">
+        <main id="workspace-main" tabIndex={-1} aria-busy={isMutating} className="ui-page flex-1 p-3 sm:p-5 lg:p-8">
+          <React.Suspense fallback={<p role="status">Loading module…</p>}>
           <AnimatePresence mode="wait">
             <motion.div
               key={`${currentUser?.role || 'guest'}-${safeActiveTab}`}
@@ -614,7 +630,12 @@ export const AppShell: React.FC = () => {
                       ? '[&_button]:cursor-not-allowed [&_button]:opacity-60 [&_input]:cursor-not-allowed [&_select]:cursor-not-allowed [&_textarea]:cursor-not-allowed'
                       : undefined}
                   >
-                    <AdminPortal activeTab={safeActiveTab} setActiveTab={setActiveTab} />
+                    <AdminPortal
+                      activeTab={safeActiveTab}
+                      setActiveTab={setActiveTab}
+                      selectedStudentId={selectedStudentId}
+                      setSelectedStudentId={setSelectedStudentId}
+                    />
                   </div>
                 </>
               )}
@@ -631,6 +652,7 @@ export const AppShell: React.FC = () => {
               )}
             </motion.div>
           </AnimatePresence>
+          </React.Suspense>
         </main>
 
         {/* Quiet Institutional Footer */}
@@ -708,11 +730,14 @@ export const AppShell: React.FC = () => {
       )}
 
       {/* Toast Notification Stack */}
-      <div className="fixed bottom-4 right-4 z-50 space-y-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none no-print">
+      <div className={`fixed right-4 z-50 space-y-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none no-print ${
+        safeActiveTab === 'academics' ? 'top-4' : 'bottom-4'
+      }`}>
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto bg-[#173b31] text-white border border-white/15 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3 text-xs"
+            role={t.type === 'error' ? 'alert' : 'status'}
+            className="pointer-events-none bg-[#173b31] text-white border border-white/15 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3 text-xs"
           >
             <div className="flex items-start gap-2.5">
               {t.type === 'error' ? (
@@ -726,8 +751,9 @@ export const AppShell: React.FC = () => {
               </div>
             </div>
             <button
+              aria-label="Dismiss notification"
               onClick={() => removeToast(t.id)}
-              className="text-slate-300 hover:text-white cursor-pointer"
+              className="pointer-events-auto text-slate-300 hover:text-white cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>

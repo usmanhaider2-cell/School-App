@@ -1,3 +1,4 @@
+import { portalFilter, type Viewer } from './portalRead.ts';
 import crypto from 'node:crypto';
 import {
   IMPORT_ORDER,
@@ -85,12 +86,19 @@ function camelCase(value: string): string {
   return value.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
 }
 
+const columnSets = new Map(TABLE_NAMES.map(table => [table, new Set<string>(TABLE_COLUMNS[table])]));
+const decodedNames = new Map<string, string>();
+
 function decodeRow<T>(table: TableName, row: Record<string, unknown>): T {
   const decoded: Record<string, unknown> = {};
   for (const [column, rawValue] of Object.entries(row)) {
-    if (column === 'user_role') continue;
+    if (column === 'user_role' || !columnSets.get(table)?.has(column)) continue;
     const alias = COLUMN_ALIASES[table]?.[column];
-    const key = alias || camelCase(column);
+    let key = alias || decodedNames.get(column);
+    if (!key) {
+      key = camelCase(column);
+      decodedNames.set(column, key);
+    }
     let value = rawValue;
      if (value instanceof Date) {
       // DATE columns arrive as a Date at local midnight. Keep them as
@@ -118,7 +126,7 @@ function rowsFor<T>(
   return (tables.get(table) || []).map((row) => decodeRow<T>(table, row));
 }
 
-async function readTables(client: DatabaseClient): Promise<Map<TableName, Record<string, unknown>[]>> {
+async function readTables(client: Pick<DatabaseClient, 'query'>, viewer?: Viewer): Promise<Map<TableName, Record<string, unknown>[]>> {
   const tables = new Map<TableName, Record<string, unknown>[]>();
   // Only identifiers from the static schema are interpolated. Preserve the
   // per-table ordering while fetching the snapshot in one network round trip.
@@ -132,10 +140,14 @@ async function readTables(client: DatabaseClient): Promise<Map<TableName, Record
           : table === 'announcement_reads'
             ? ' ORDER BY announcement_id, user_id'
             : '';
+    const columns = viewer
+      ? TABLE_COLUMNS[table].map(name => `"${name}"`).join(', ')
+      : '*, xmin::text AS __revision';
+    const where = viewer ? ' WHERE ' + portalFilter(table, viewer.role) : '';
     return `SELECT '${table}' AS source_table, COALESCE(json_agg(items), '[]'::json) AS records
-            FROM (SELECT *, xmin::text AS __revision FROM public."${table}"${ordering}) AS items`;
+            FROM (SELECT ${columns} FROM public."${table}"${where}${ordering}) AS items`;
   });
-  const result = await client.query(queries.join(' UNION ALL '));
+  const result = await client.query(queries.join(' UNION ALL '), viewer && viewer.role !== 'Admin' ? [viewer.id] : undefined);
   for (const row of result.rows) {
     const table = row.source_table as TableName;
     if (!TABLE_NAMES.includes(table) || !Array.isArray(row.records) || tables.has(table)) {
@@ -145,6 +157,12 @@ async function readTables(client: DatabaseClient): Promise<Map<TableName, Record
   }
   if (tables.size !== TABLE_NAMES.length) throw new Error('Incomplete school database snapshot.');
   return tables;
+}
+
+// One statement gives a consistent snapshot. No write baseline, credential table
+// contents or extra transaction round trips are needed to display the portal.
+export async function readPortal(pool: DatabasePool, viewer: Viewer) {
+  return assembleStorage(await readTables(pool, viewer)).erp;
 }
 
 function oneRow(
@@ -456,7 +474,8 @@ async function writeBatch(client: DatabaseClient, batch: Batch, versions: Map<st
 export async function persistPostgresStorage(
   pool: DatabasePool,
   storage: PersistedStorage,
-  loadedState: ERPDatabaseState = storage.erp
+  loadedState: ERPDatabaseState = storage.erp,
+  reset?: { userId: string; email: string } | { userId: string; keepTokenHash?: string }
 ): Promise<number> {
   const original = baselines.get(loadedState);
   const source = JSON.stringify(storage);
@@ -477,7 +496,22 @@ export async function persistPostgresStorage(
         throw new CalendarConflict('Calendar data changed. Refresh and try again.');
       }
     }
+    if (reset && 'email' in reset) {
+      // Re-check eligibility under lock. The credential xmin check below also
+      // rejects a concurrent reset, password change, or newer recovery code.
+      const valid = await client.query(
+        `SELECT u.id FROM public.users u JOIN public.user_credentials c ON c.user_id = u.id
+         WHERE u.id = $1 AND LOWER(u.email) = $2 AND u.status = 'Active'
+           AND c.reset_expires_at > clock_timestamp() FOR UPDATE OF u, c`, [reset.userId, reset.email]);
+      if (!valid.rows.length) throw new RecordConflict();
+    }
     for (const batch of batches) await writeBatch(client, batch, versions);
+    if (reset && 'keepTokenHash' in reset && reset.keepTokenHash) {
+      await client.query('DELETE FROM public.sessions WHERE user_id = $1 AND token_hash <> $2',
+        [reset.userId, reset.keepTokenHash]);
+    } else if (reset) {
+      await client.query('DELETE FROM public.sessions WHERE user_id = $1', [reset.userId]);
+    }
     const calendarChanged = batches.some(batch =>
       ['schools','academic_years','academic_terms','classes','assessments'].includes(batch.table));
     const calendar = !original || calendarChanged ? await calendarSnapshot(client) : original.calendar;

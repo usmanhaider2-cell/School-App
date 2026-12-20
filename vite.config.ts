@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -6,7 +8,18 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), {
+      name: 'compress-portal-assets',
+      apply: 'build',
+      writeBundle(options, bundle) {
+        for (const file of Object.values(bundle)) {
+          if (!/\.(css|js)$/.test(file.fileName)) continue;
+          // Vite resolves module preloads after generateBundle. Compress only the final output.
+          const name = path.resolve(options.dir ?? 'dist', file.fileName);
+          writeFileSync(name + '.gz', gzipSync(readFileSync(name)));
+        }
+      },
+    }],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

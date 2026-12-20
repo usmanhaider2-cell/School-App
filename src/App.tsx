@@ -5,16 +5,23 @@
 
 import React from 'react';
 import { ERPProvider, useERP } from './context/ERPContext.tsx';
-import { AuthScreen } from './components/auth/AuthScreen.tsx';
-import { AppShell } from './components/layout/AppShell.tsx';
+const AuthScreen = React.lazy(() => import('./components/auth/AuthScreen.tsx').then(m => ({ default: m.AuthScreen })));
+const AppShell = React.lazy(() => import('./components/layout/AppShell.tsx').then(m => ({ default: m.AppShell })));
 import { SchoolHomepage } from './components/SchoolHomepage.tsx';
 import { SchoolLogo } from './components/ui/SchoolLogo.tsx';
 
 function RootRouter() {
   const { currentUser, isLoading, sessionExpired, clearSessionExpired } = useERP();
-  const [verificationToken, setVerificationToken] = React.useState(() =>
-    window.location.pathname === '/portal' ? new URLSearchParams(window.location.hash.slice(1)).get('verify') : null,
-  );
+  const [portalHash, setPortalHash] = React.useState(() => window.location.pathname === '/portal' ? window.location.hash : '');
+  const params = new URLSearchParams(portalHash.slice(1));
+  const emailFlow = ['invite', 'reset', 'verify'].some(key => params.has(key));
+  React.useEffect(() => {
+    const updateHash = () => {
+      if (window.location.pathname === '/portal') setPortalHash(window.location.hash);
+    };
+    window.addEventListener('hashchange', updateHash);
+    return () => window.removeEventListener('hashchange', updateHash);
+  }, []);
   const [showPortalLogin, setShowPortalLogin] = React.useState(() => window.location.pathname === '/portal');
 
   if (isLoading) {
@@ -39,10 +46,11 @@ function RootRouter() {
     );
   }
 
-  if (!currentUser || verificationToken !== null) {
+  if (!currentUser || emailFlow) {
     return showPortalLogin || sessionExpired ? (
-      <AuthScreen verificationToken={verificationToken} onBackToHome={() => {
-        setVerificationToken(null);
+      <AuthScreen key={portalHash} verificationToken={params.get('verify')} invitation={params.get('invite')}
+        recoveryCode={params.get('reset')} onSignedIn={() => setPortalHash('')} onBackToHome={() => {
+        setPortalHash('');
         window.history.replaceState(null, '', '/');
         clearSessionExpired();
         setShowPortalLogin(false);
@@ -58,10 +66,27 @@ function RootRouter() {
   return <AppShell />;
 }
 
+class WorkspaceBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <main className="mx-auto max-w-lg p-8">
+      <h1 className="text-xl font-bold">Workspace could not load</h1>
+      <p role="alert" className="my-4">Check your connection. Reload and check your last change before trying it again.</p>
+      <button className="rounded-lg bg-slate-900 px-4 py-3 text-white" onClick={() => location.reload()}>Reload workspace</button>
+    </main>;
+  }
+}
+
 export default function App() {
   return (
     <ERPProvider>
-      <RootRouter />
+      <WorkspaceBoundary>
+        <React.Suspense fallback={<div className="p-6" role="status">Loading school workspace…</div>}>
+          <RootRouter />
+        </React.Suspense>
+      </WorkspaceBoundary>
     </ERPProvider>
   );
 }

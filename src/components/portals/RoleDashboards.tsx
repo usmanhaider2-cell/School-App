@@ -103,10 +103,11 @@ export const AdminDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
       ? [{ label: 'Create Class', tab: 'academics' }]
       : []),
   ];
+  const usersById = new Map(state.users.map(u => [u.id, u]));
   const recentStudents = state.studentProfiles
     .map((profile) => ({
       profile,
-      user: state.users.find((user) => user.id === profile.userId),
+      user: usersById.get(profile.userId),
     }))
     .filter((entry) => entry.user)
     .sort((a, b) => b.user!.createdAt.localeCompare(a.user!.createdAt))

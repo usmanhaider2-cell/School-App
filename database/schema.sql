@@ -861,3 +861,17 @@ COMMENT ON TABLE user_credentials IS
   'Server-only scrypt credential data. Never expose through browser or anonymous access.';
 COMMENT ON TABLE signup_verifications IS
   'Server-only one-time signup token digests and expirations; never store raw tokens.';
+
+-- Server sessions for NEW installations. Existing schools already using
+-- PostgreSQL sessions do not re-run the schema or this CREATE statement.
+CREATE TABLE sessions (
+  token_hash TEXT PRIMARY KEY CHECK (token_hash ~ '^[0-9a-f]{64}$'),
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  FOREIGN KEY (user_id, role) REFERENCES users(id, role) ON DELETE CASCADE
+);
+CREATE INDEX sessions_user_idx ON sessions (user_id);
+CREATE INDEX sessions_expiry_idx ON sessions (expires_at);
+ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE sessions FROM PUBLIC, anon, authenticated;

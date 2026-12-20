@@ -16,7 +16,7 @@
     --color-brand-green: #FF6B5B;
     --color-text-primary: #0F172A;
     --color-text-secondary: #475569;
-    --color-text-muted: #64748B;
+    --color-text-muted: #475569;
     --color-border-subtle: #E4C9BA;
     --color-border-strong: #CBD5E1;
     color-scheme: light;
@@ -278,3 +278,56 @@
 .portal-text-action { color:var(--portal-accent); font-size:.8rem; font-weight:700; cursor:pointer; }
 .portal-text-action:hover { text-decoration:underline; }
 .portal-form-intro strong { overflow-wrap:anywhere; }
+
+/* Keep keyboard feedback visible in both themes, including horizontally scrolling tables. */
+:focus-visible { outline: 3px solid #145fbc; outline-offset: 3px; }
+.dark :focus-visible { outline-color: #9dd4ff; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* Only the open voucher or transcript belongs in the PDF, including its text layer. */
+@media print {
+  body:has(> .erp-print-modal) > :not(.erp-print-modal) {
+    display: none !important;
+  }
+  html:has(body > .erp-print-modal),
+  body:has(> .erp-print-modal),
+  .erp-print-modal,
+  .erp-print-modal > div {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color-scheme: light;
+  }
+  .erp-print-modal {
+    page: portalRecord;
+    overflow-wrap: anywhere;
+  }
+  .erp-print-modal .overflow-hidden {
+    overflow: visible !important;
+  }
+  .erp-print-modal :is(tr, tfoot, .grid, article) {
+    break-inside: avoid;
+  }
+  .erp-print-modal tfoot {
+    display: table-row-group;
+  }
+  .dark .erp-print-modal * {
+    background-color: transparent !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+  }
+}
+@page portalRecord {
+  margin: 12mm;
+}

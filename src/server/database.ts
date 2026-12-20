@@ -45,7 +45,9 @@ export function getDatabasePool(): DatabasePool {
       max: number;
       idleTimeoutMillis: number;
       connectionTimeoutMillis: number;
-    }) => DatabasePool;
+      statement_timeout: number;
+      idle_in_transaction_session_timeout: number;
+    }) => DatabasePool & { on?(event: 'error', handler: () => void): void };
     types: {
       setTypeParser(oid: number, parser: (value: string) => string): void;
     };
@@ -56,12 +58,16 @@ export function getDatabasePool(): DatabasePool {
   // (Pakistan is UTC+5) and fail the YYYY-MM-DD validation when saving.
   pgRuntime.types.setTypeParser(1082, (value: string) => value);
 
-  pool = new pgRuntime.Pool({
+  const created = new pgRuntime.Pool({
     ...secureConfig,
     max: 10,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 20_000,
+    idle_in_transaction_session_timeout: 30_000,
   });
+  created.on?.('error', () => console.error('Idle database connection lost. The pool will reconnect.'));
+  pool = created;
 
   return pool;
 }

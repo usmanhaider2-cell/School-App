@@ -1,3 +1,4 @@
+import { portalFetch } from '../../utils/portalClient.ts';
 import React, { useState } from 'react';
 import {
   Eye,
@@ -22,9 +23,12 @@ import { Role } from '../../types/erp.ts';
 interface AuthScreenProps {
   onBackToHome?: () => void;
   verificationToken?: string | null;
+  invitation?: string | null;
+  recoveryCode?: string | null;
+  onSignedIn?: () => void;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificationToken }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificationToken, invitation, recoveryCode, onSignedIn }) => {
   const {
     state,
     login,
@@ -36,7 +40,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
     toggleDarkMode,
   } = useERP();
 
-  const [mode, setMode] = useState<'login' | 'signup' | 'sent' | 'complete' | 'forgot' | 'reset'>(verificationToken != null ? 'complete' : 'login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'sent' | 'complete' | 'forgot' | 'reset' | 'invite' | 'confirmed'>(
+    invitation != null ? 'invite' : recoveryCode != null ? 'reset' : verificationToken != null ? 'complete' : 'login',
+  );
+  const [wait, setWait] = useState(0);
+  React.useEffect(() => {
+    if (!wait) return;
+    const timer = window.setTimeout(() => setWait(wait - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -51,8 +63,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
   const [rememberMe, setRememberMe] = useState(false);
 
   const [resetEmail, setResetEmail] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [generatedTokenHint, setGeneratedTokenHint] = useState('');
+  const [resetToken, setResetToken] = useState(recoveryCode || '');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [demoCode, setDemoCode] = useState(false);
   const [newPassword, setNewPassword] = useState('');
 
   const [error, setError] = useState<string | null>(null);
@@ -69,10 +82,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
       return;
     }
     setSubmitting(true);
+    // Fetch workspace code while the server verifies the credentials.
+    void import('../layout/AppShell.tsx').catch(() => undefined);
     const res = await login(identifier.trim(), password, rememberMe, selectedRole);
     setSubmitting(false);
     if (!res.ok) {
       setError(res.error || 'Authentication failed.');
+    } else {
+      window.history.replaceState(null, '', '/portal');
+      onSignedIn?.();
     }
   };
 
@@ -82,7 +100,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
     setSuccessMsg(null);
     setSubmitting(true);
     try {
-      const response = await fetch(complete ? '/api/auth/signup/complete' : '/api/auth/signup', {
+      const response = await portalFetch(complete ? '/api/auth/signup/complete' : '/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(complete
@@ -105,6 +123,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
         setMode('login');
       } else {
         setDemoLink(data.demoLink || '');
+        setWait(60);
         setMode('sent');
       }
     } catch {
@@ -114,8 +133,39 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
     }
   };
 
-  const handleForgotSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const backToLogin = () => {
+    window.history.replaceState(null, '', '/portal');
+    setError(null);
+    setSuccessMsg(null);
+    setResetToken('');
+    setDemoCode(false);
+    setNewPassword('');
+    setConfirmPassword('');
+    setMode('login');
+  };
+
+  const approveInvitation = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const response = await portalFetch('/api/auth/confirm-invitation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: invitation }),
+      });
+      const data = await response.json();
+      if (!response.ok) return setError(data.error || 'Could not verify your email.');
+      window.history.replaceState(null, '', '/portal');
+      setMode('confirmed');
+    } catch {
+      setError('Could not reach the school portal. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleForgotSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setError(null);
     setSuccessMsg(null);
     if (!resetEmail.trim()) {
@@ -130,17 +180,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
       setError(res.error || 'Unable to process password reset request.');
       return;
     }
-    setGeneratedTokenHint(res.demoResetToken || '');
+    window.history.replaceState(null, '', '/portal');
+    setWait(60);
+    setDemoCode(Boolean(res.demoResetToken));
     setResetToken(res.demoResetToken || '');
     setMode('reset');
-    setSuccessMsg('If an active account matches that address, you will receive a recovery code by email.');
+    setSuccessMsg(res.demoResetToken ? null : 'If an active account matches that address, check your inbox and spam folder for a recovery code.');
   };
 
   const handleResetConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!resetToken.trim() || newPassword.length < 8) {
-      setError('Valid verification token and a new password of at least 8 characters are required.');
+    setSuccessMsg(null);
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    if (!resetToken.trim() || !resetEmail.trim()) {
+      setError('Enter your email and recovery code.');
       return;
     }
     setSubmitting(true);
@@ -153,9 +210,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
     }
     setIdentifier(resetEmail.trim());
     setPassword('');
-    setNewPassword('');
-    setMode('login');
-    setSuccessMsg('Password updated. You can now sign in with your new credentials.');
+    backToLogin();
+    setSuccessMsg('Password updated. Your previous sessions are closed. Sign in with your new password.');
   };
 
   return (
@@ -284,6 +340,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
                       setResetEmail(identifier.includes('@') ? identifier : '');
                       setError(null);
                       setSuccessMsg(null);
+                      setPassword('');
+                      setWait(0);
                       setMode('forgot');
                     }}
                     className="text-xs font-medium text-[#315EFB] dark:text-blue-400 hover:underline cursor-pointer"
@@ -306,7 +364,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-slate-600 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -341,6 +399,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
                   onClick={() => {
                     setError(null);
                     setSuccessMsg(null);
+                    setWait(0);
                     setMode('signup');
                   }}
                   className="font-semibold text-[#315EFB] hover:underline cursor-pointer"
@@ -372,8 +431,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
               {mode === 'sent' && demoLink && (
                 <a href={new URL(demoLink).pathname + new URL(demoLink).hash} className="portal-submit">Open demo verification link <ArrowRight size={16} /></a>
               )}
-              <button type="submit" disabled={submitting} className={mode === 'sent' ? 'portal-secondary' : 'portal-submit'}>
-                {submitting ? 'Sending…' : mode === 'sent' ? 'Resend verification link' : 'Send verification link'}
+              <button type="submit" disabled={submitting || (mode === 'sent' && wait > 0)} className={mode === 'sent' ? 'portal-secondary' : 'portal-submit'}>
+                {submitting ? 'Sending…' : mode === 'sent' ? (wait ? `Resend in ${wait}s` : 'Resend verification link') : 'Send verification link'}
                 {mode === 'signup' && <ArrowRight size={16} />}
               </button>
               <div className="flex flex-wrap justify-center gap-x-5 gap-y-2">
@@ -424,116 +483,73 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
             </form>
           )}
 
+          {(mode === 'invite' || mode === 'confirmed') && (
+            <div className="space-y-5">
+              <div className="portal-mail-icon"><ShieldCheck size={24} /></div>
+              <div>
+                <h2 className="portal-form-title">{mode === 'confirmed' ? 'Email verified' : 'Confirm your email'}</h2>
+                <p className="portal-form-intro">{mode === 'confirmed'
+                  ? 'Let the school know it can now finish creating your account. The confirmation is valid for 30 minutes.'
+                  : 'Confirm only if you expected this school invitation. You do not need to share a password or code.'}</p>
+              </div>
+              {mode === 'invite' && <button type="button" className="portal-submit" disabled={submitting} onClick={approveInvitation}>
+                {submitting ? 'Verifying…' : 'Confirm my email'}
+              </button>}
+              <button type="button" disabled={submitting} className="portal-text-action" onClick={backToLogin}>Back to sign in</button>
+            </div>
+          )}
+
           {mode === 'forgot' && (
             <form onSubmit={handleForgotSubmit} className="space-y-5">
+              <div className="portal-mail-icon"><Mail size={24} /></div>
               <div>
-                <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  Password Recovery
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Enter your registered email address to receive a recovery code.
-                </p>
+                <h2 className="portal-form-title">Forgot password?</h2>
+                <p className="portal-form-intro">Enter the email on your school profile. We’ll send recovery instructions to that inbox.</p>
               </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Institutional Email Address
-                </label>
-                <input
-                  type="email"
-                  value={resetEmail}
-                  onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="Registered school email address"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#315EFB]"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setMode('login')}
-                  className="flex-1 py-2.5 px-4 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Back to Sign In
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex-1 py-2.5 px-4 bg-[#315EFB] hover:bg-[#254EDB] text-white text-xs font-semibold rounded-xl cursor-pointer"
-                >
-                  {submitting ? 'Generating...' : 'Send Reset Token'}
-                </button>
-              </div>
+              <label className="portal-field">Registered email
+                <input type="email" required maxLength={254} autoComplete="email" value={resetEmail}
+                  onChange={(event) => setResetEmail(event.target.value)} />
+              </label>
+              <button type="submit" disabled={submitting} className="portal-submit">
+                {submitting ? 'Sending…' : 'Send recovery email'} <ArrowRight size={16} />
+              </button>
+              <button type="button" disabled={submitting} className="portal-text-action" onClick={backToLogin}>Back to sign in</button>
+              <button type="button" disabled={submitting} className="portal-text-action ml-5" onClick={() => setMode('reset')}>I have a code</button>
             </form>
           )}
 
           {mode === 'reset' && (
             <form onSubmit={handleResetConfirm} className="space-y-4">
+              <div className="portal-mail-icon"><KeyRound size={24} /></div>
               <div>
-                <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  Verify &amp; Set New Password
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Resetting password for <span className="font-mono font-medium">{resetEmail}</span>
-                </p>
+                <h2 className="portal-form-title">Reset password</h2>
+                <p className="portal-form-intro">Use the latest code within 15 minutes. Never share it with anyone.</p>
               </div>
-
-              {generatedTokenHint && (
-                <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
-                  <div className="text-slate-500 dark:text-slate-400">
-                    Verification Token (auto-filled for evaluation):
-                  </div>
-                  <div className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
-                    {generatedTokenHint}
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Verification Token
+              <label className="portal-field">Registered email
+                <input type="email" autoComplete="email" required maxLength={254} value={resetEmail}
+                  onChange={(event) => setResetEmail(event.target.value)} />
+              </label>
+              <label className="portal-field">Recovery code
+                <input type="text" autoComplete="one-time-code" spellCheck={false} autoCapitalize="none" required
+                  value={resetToken} onChange={(event) => setResetToken(event.target.value)} />
+              </label>
+              {demoCode && <p className="portal-form-hint">Demo only · Recovery code filled in automatically.</p>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="portal-field">New password
+                  <input type="password" required minLength={8} maxLength={128} autoComplete="new-password"
+                    value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
                 </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={resetToken}
-                    onChange={(e) => setResetToken(e.target.value)}
-                    className="w-full pl-10 pr-3.5 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  New Password (minimum 8 characters)
+                <label className="portal-field">Confirm password
+                  <input type="password" required minLength={8} maxLength={128} autoComplete="new-password"
+                    value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
                 </label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl text-slate-900 dark:text-white"
-                  required
-                />
               </div>
-
-              <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMode('login')}
-                  className="flex-1 py-2.5 px-4 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex-1 py-2.5 px-4 bg-[#315EFB] hover:bg-[#254EDB] text-white text-xs font-semibold rounded-xl cursor-pointer"
-                >
-                  {submitting ? 'Updating...' : 'Confirm New Password'}
-                </button>
+              <p className="portal-form-hint">Use 8–128 characters with an uppercase letter, a lowercase letter and a number.</p>
+              <button type="submit" disabled={submitting} className="portal-submit">{submitting ? 'Updating…' : 'Update password'}</button>
+              <div className="flex flex-wrap justify-center gap-4">
+                <button type="button" className="portal-text-action disabled:opacity-60" disabled={submitting || wait > 0 || !resetEmail.trim()}
+                  onClick={() => handleForgotSubmit()}>{wait ? `Resend in ${wait}s` : 'Resend code'}</button>
+                <button type="button" disabled={submitting} className="portal-text-action" onClick={backToLogin}>Back to sign in</button>
               </div>
             </form>
           )}

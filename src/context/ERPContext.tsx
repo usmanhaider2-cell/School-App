@@ -1,3 +1,4 @@
+import { csvCell, portalFetch } from '../utils/portalClient.ts';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { ERPDatabaseState, Role, User } from '../types/erp.ts';
 import { createEmptyERPState } from '../data/emptyState.ts';
@@ -26,7 +27,7 @@ interface ERPContextValue {
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; demoResetToken?: string; error?: string }>;
   confirmPasswordReset: (email: string, resetToken: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
-  mutate: (action: string, payload: Record<string, any>, successTitle?: string) => Promise<{ ok: boolean; error?: string }>;
+  mutate: (action: string, payload: Record<string, any>, successTitle?: string) => Promise<{ ok: boolean; error?: string; demoLink?: string; approved?: boolean }>;
   exportCSV: (filename: string, headers: string[], rows: (string | number)[][]) => void;
   clearSessionExpired: () => void;
 }
@@ -41,7 +42,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [demoMode, setDemoMode] = useState(false);
   const [state, setState] = useState<ERPDatabaseState>(createEmptyERPState);
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_STORAGE_KEY));
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState(() => Boolean(token));
+  const pendingSave = React.useRef(false);
+  const [restoreError, setRestoreError] = useState(false);
   const [isMutating, setIsMutating] = useState<boolean>(false);
   const [sessionExpired, setSessionExpired] = useState<boolean>(false);
   const [darkMode, setDarkMode] = useState<boolean>(
@@ -85,16 +88,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       try {
-        const res = await fetch('/api/auth/me', {
+        const res = await portalFetch('/api/auth/me', {
           headers: { Authorization: `Bearer ${savedToken}` },
         });
         if (res.ok) {
           const data = await res.json();
+          if (!data.user?.id || !Array.isArray(data.state?.users)) throw new Error('Invalid response');
           setCurrentUser(data.user);
           setState(data.state);
           setDemoMode(data.demo === true);
           setToken(savedToken);
         } else {
+          if (![401, 403].includes(res.status)) { setRestoreError(true); return; }
           const errData = await res.json().catch(() => ({}));
           sessionStorage.removeItem(TOKEN_STORAGE_KEY);
           setToken(null);
@@ -104,7 +109,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       } catch (err) {
-        console.error('Session verification error:', err);
+        setRestoreError(true);
       } finally {
         setIsLoading(false);
       }
@@ -119,7 +124,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     requestedRole: Role
   ) => {
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await portalFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password, rememberMe, requestedRole }),
@@ -128,10 +133,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok) {
         return { ok: false, error: data.error || 'Authentication failed.' };
       }
+      if (!data.token || !data.user?.id || !Array.isArray(data.state?.users)) {
+        return { ok: false, error: 'Unable to load your workspace. Please retry.' };
+      }
       if (data.user?.role !== requestedRole) {
         if (data.token) {
           try {
-            const logoutResponse = await fetch('/api/auth/logout', {
+            const logoutResponse = await portalFetch('/api/auth/logout', {
               method: 'POST',
               headers: { Authorization: `Bearer ${data.token}` },
             });
@@ -161,14 +169,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = async () => {
+    let closed = true;
     if (token) {
       try {
-        await fetch('/api/auth/logout', {
+        const result = await portalFetch('/api/auth/logout', {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
+        closed = result.ok || result.status === 401;
       } catch {
-        // ignore network error on logout
+        closed = false;
       }
     }
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -176,12 +186,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(null);
     setDemoMode(false);
     setState(createEmptyERPState());
-    addToast('Signed Out', 'Your institutional session has been closed securely.', 'info');
+    if (!closed) window.alert('Signed out on this device. We could not confirm server sign-out.');
   };
 
   const requestPasswordReset = async (email: string) => {
     try {
-      const res = await fetch('/api/auth/forgot-password', {
+      const res = await portalFetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -198,7 +208,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const confirmPasswordReset = async (email: string, resetToken: string, newPassword: string) => {
     try {
-      const res = await fetch('/api/auth/reset-password', {
+      const res = await portalFetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, resetToken, newPassword }),
@@ -217,7 +227,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const changePassword = async (currentPassword: string, newPassword: string) => {
     if (!token) return { ok: false, error: 'Not authenticated.' };
     try {
-      const res = await fetch('/api/auth/change-password', {
+      const res = await portalFetch('/api/auth/change-password', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -238,9 +248,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const mutate = async (action: string, payload: Record<string, any>, successTitle = 'Changes Saved') => {
     if (!token) return { ok: false, error: 'Session expired. Please sign in again.' };
+    if (pendingSave.current) {
+      const message = 'A save is already in progress. Wait for it to finish.';
+      addToast('Please wait', message, 'info');
+      return { ok: false, error: message };
+    }
+    pendingSave.current = true;
     setIsMutating(true);
     try {
-      const res = await fetch('/api/mutate', {
+      const res = await portalFetch('/api/mutate', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -249,7 +265,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         body: JSON.stringify({ action, payload }),
       });
       const data = await res.json();
-      setIsMutating(false);
+      if (sessionStorage.getItem(TOKEN_STORAGE_KEY) !== token) return { ok: false, error: 'Session changed.' };
       if (!res.ok) {
         if (res.status === 401 && data.code === 'SESSION_EXPIRED') {
           sessionStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -260,6 +276,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast('Operation Failed', data.error || 'Could not complete request.', 'error');
         return { ok: false, error: data.error || 'Operation failed.' };
       }
+      if (action === 'REQUEST_ACCOUNT_EMAIL') {
+        return { ok: true, approved: data.approved, demoLink: demoMode ? data.demoLink : undefined };
+      }
+      if (!Array.isArray(data.state?.users)) throw new Error('Invalid response');
       setState(data.state);
       // Sync currentUser if updated
       if (currentUser) {
@@ -275,21 +295,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return { ok: true };
     } catch (err: any) {
+      const message = 'Save could not be confirmed. Refresh and check the record before retrying.';
+      addToast('Connection interrupted', message, 'error');
+      return { ok: false, error: message };
+    } finally {
+      pendingSave.current = false;
       setIsMutating(false);
-      addToast('Network Error', 'Could not reach server. Please retry.', 'error');
-      return { ok: false, error: 'Network error.' };
     }
   };
 
   const exportCSV = useCallback(
     (filename: string, headers: string[], rows: (string | number)[][]) => {
-      const escapeCell = (val: string | number) => {
-        const s = String(val ?? '');
-        if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-          return `"${s.replace(/"/g, '""')}"`;
-        }
-        return s;
-      };
+      const escapeCell = csvCell;
       const csvContent = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -308,6 +325,15 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const clearSessionExpired = useCallback(() => {
     setSessionExpired(false);
   }, []);
+
+  if (restoreError) return (
+    <main className="mx-auto max-w-md p-8">
+      <h1 className="text-xl font-bold">School portal temporarily unavailable</h1>
+      <p className="my-4" role="alert">Check your connection and retry. Your session has been kept on this device.</p>
+      <button className="rounded-lg bg-slate-900 px-4 py-3 text-white" onClick={() => location.reload()}>Retry</button>
+      <button className="ml-4 underline" onClick={() => { sessionStorage.removeItem(TOKEN_STORAGE_KEY); location.reload(); }}>Forget this session</button>
+    </main>
+  );
 
   return (
     <ERPContext.Provider

@@ -322,7 +322,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
   if (activeTab === 'profile') {
     const handleSaveContact = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!currentUser) return;
+      if (!currentUser || !myProfile) return;
       const res = await mutate(
         'UPDATE_STUDENT_PROFILE',
         {
@@ -388,7 +388,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
           </p>
         </div>
 
-        <form
+        {!myProfile ? (
+          <section role="status" className="ui-panel p-5 space-y-2 text-sm">
+            <h2 className="font-semibold">Enrollment pending</h2>
+            <p>Contact details will be available once the school office links your student record.</p>
+          </section>
+        ) : <form
           onSubmit={handleSaveContact}
           className="lg:col-span-6 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 space-y-4 text-xs"
         >
@@ -447,7 +452,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
               </span>
             )}
           </div>
-        </form>
+        </form>}
       </div>
     );
   }
@@ -697,6 +702,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
   // 5. MY ASSIGNMENTS & UPCOMING EXAMS
   // ---------------------------------------------------------------------------
   if (activeTab === 'assignments') {
+    if (!state.assessments.length) {
+      return <p role="status" className="ui-panel p-5 text-sm">No assignments or exams have been shared with you yet.</p>;
+    }
     return (
       <div className="space-y-4">
         {state.assessments.map((ass) => {
@@ -901,6 +909,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
   // 7. ANNOUNCEMENTS FEED
   // ---------------------------------------------------------------------------
   if (activeTab === 'announcements') {
+    if (!state.announcements.length) {
+      return <p role="status" className="ui-panel p-5 text-sm">There are no announcements for you yet.</p>;
+    }
     return (
       <div className="space-y-4">
         {state.announcements.map((ann) => {
@@ -1069,6 +1080,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
   // 9. NOTIFICATIONS & ACCOUNT SETTINGS
   // ---------------------------------------------------------------------------
   if (activeTab === 'notifications') {
+    if (!state.notifications.length) {
+      return <p role="status" className="ui-panel p-5 text-sm">You have no notifications yet.</p>;
+    }
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
         {state.notifications.map((n) => (

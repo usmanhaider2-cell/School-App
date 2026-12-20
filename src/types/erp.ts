@@ -447,6 +447,7 @@ export interface ERPDatabaseState {
 }
 
 export interface ChallanFinancialSummary {
+  paymentCount: number;
   subtotalCharges: number;
   linkedFinesTotal: number;
   discountAmount: number;
@@ -473,6 +474,7 @@ export function calculateChallanSummary(
       discountAmount: challan.discountAmount,
       netPayable: 0,
       amountPaid: 0,
+      paymentCount: 0,
       remainingBalance: 0,
       computedStatus: 'Cancelled',
     };
@@ -514,6 +516,7 @@ export function calculateChallanSummary(
     discountAmount,
     netPayable,
     amountPaid,
+    paymentCount: challanPayments.length,
     remainingBalance,
     computedStatus,
   };

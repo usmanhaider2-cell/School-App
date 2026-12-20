@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Printer, X, CheckCircle2, AlertTriangle, Clock, ShieldCheck } from 'lucide-react';
 import { SchoolLogo } from './SchoolLogo.tsx';
 import {
@@ -17,7 +18,8 @@ import {
   calculateChallanSummary,
   calculateGrade,
 } from '../../types/erp.ts';
-import { formatPKR } from '../../utils/localization.ts';
+import { challanInstructions } from '../../utils/challanInstructions.ts';
+import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
 
 interface ChallanModalProps {
   challan: FeeChallan;
@@ -42,13 +44,13 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
   schoolSettings,
   onClose,
 }) => {
-  const summary = calculateChallanSummary(challan, payments, fines);
+  const summary = calculateChallanSummary(challan, payments, fines, getPakistanDate());
   const linkedFines = fines.filter((f) => f.challanId === challan.id && f.status !== 'Waived');
-  const challanPayments = payments.filter((p) => p.challanId === challan.id);
+  const instructions = challanInstructions(schoolSettings, challan.challanNo, challan.paymentInstructions);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full p-6 md:p-8 shadow-xl my-8">
+  return createPortal(
+    <div className="erp-print-modal fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 p-4 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full p-6 md:p-8 shadow-xl my-auto">
         {/* Action Header (hidden when printing) */}
         <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-200 dark:border-slate-800 no-print">
           <div>
@@ -198,7 +200,7 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
                 </tr>
                 <tr>
                   <td colSpan={2} className="py-2 px-4 text-right text-slate-600 dark:text-slate-400">
-                    Amount Paid to Date ({challanPayments.length} transaction{challanPayments.length === 1 ? '' : 's'})
+                    Amount Paid to Date ({summary.paymentCount} transaction{summary.paymentCount === 1 ? '' : 's'})
                   </td>
                   <td className="py-2 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                     {formatPKR(summary.amountPaid)}
@@ -221,23 +223,15 @@ export const PrintableChallanModal: React.FC<ChallanModalProps> = ({
             <div className="font-semibold text-slate-900 dark:text-white">
               Payment instructions
             </div>
-            {(schoolSettings.bankName || schoolSettings.bankAccountTitle || schoolSettings.bankAccountNo) ? (
-              <p className="text-slate-600 dark:text-slate-300">
-                {schoolSettings.bankName && <><span className="font-medium">Bank:</span> {schoolSettings.bankName} · </>}
-                {schoolSettings.bankAccountTitle && <><span className="font-medium">Account Title:</span> {schoolSettings.bankAccountTitle} · </>}
-                {schoolSettings.bankAccountNo && <><span className="font-medium">Account / IBAN:</span> <span className="font-mono">{schoolSettings.bankAccountNo}</span></>}
-              </p>
-            ) : null}
-            <p className="text-slate-500 dark:text-slate-400">
-              {challan.paymentInstructions || 'Please contact the school office for verified payment instructions.'}
-            </p>
+            <p className="text-slate-600 dark:text-slate-300">{instructions}</p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
               Note: Confirm payment methods and remittance details with the school before making a payment.
             </p>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -320,9 +314,9 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
     );
   });
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-4xl w-full p-6 md:p-8 shadow-xl my-8">
+  return createPortal(
+    <div className="erp-print-modal fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 p-4 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-4xl w-full p-6 md:p-8 shadow-xl my-auto">
         <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-200 dark:border-slate-800 no-print">
           <div>
             <h3 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -358,13 +352,13 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
               <div>
                 <h2 className="text-xl font-bold tracking-tight">{schoolSettings.name}</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {schoolSettings.motto} · Official Academic Transcript ({academicYearName || 'Current academic year'})
+                  {schoolSettings.motto && schoolSettings.motto + ' · '}Academic Transcript ({academicYearName || 'Current academic year'})
                 </p>
               </div>
             </div>
             <div className="text-xs font-mono text-slate-500 dark:text-slate-400 sm:text-right">
-              <div>Issued: {new Date().toISOString().slice(0, 10)}</div>
-              <div>Registrar Verification: VERIFIED</div>
+              <div>Generated {getPakistanDate()}</div>
+              <div>Registrar verification <span className="inline-block w-28 border-b border-slate-400" /></div>
             </div>
           </div>
 
@@ -481,23 +475,24 @@ export const PrintableReportCardModal: React.FC<ReportCardModalProps> = ({
           )}
 
           {/* Signatures */}
-          <div className="grid grid-cols-3 gap-6 pt-8 text-xs text-slate-500 dark:text-slate-400">
+          <div className="grid grid-cols-3 gap-6 pt-12 text-xs text-slate-500 dark:text-slate-400">
             <div className="border-t border-slate-300 dark:border-slate-700 pt-2">
               <div className="font-semibold text-slate-900 dark:text-white">Class Advisor</div>
               <div>Faculty Signature & Date</div>
             </div>
             <div className="border-t border-slate-300 dark:border-slate-700 pt-2">
               <div className="font-semibold text-slate-900 dark:text-white">Controller of Examinations</div>
-              <div>Academic Verification Seal</div>
+              <div>Signature and stamp</div>
             </div>
             <div className="border-t border-slate-300 dark:border-slate-700 pt-2">
-              <div className="font-semibold text-slate-900 dark:text-white">Dr. Ayesha Hussain</div>
-              <div>Principal, {schoolSettings.name}</div>
+              <div className="font-semibold text-slate-900 dark:text-white">Principal</div>
+              <div>Name and signature</div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

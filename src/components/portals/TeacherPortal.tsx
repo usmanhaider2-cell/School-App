@@ -1,5 +1,6 @@
 import { activePeriod } from '../../utils/academicCalendar.ts';
-import React, { useState, useEffect } from 'react';
+import { attendanceRegister } from '../../utils/attendanceRegister.ts';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   BookOpen,
   Users,
@@ -28,7 +29,7 @@ interface TeacherPortalProps {
 const formatTeacherMoney = (amount: number, _currency: string) => formatPKR(amount);
 
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActiveTab }) => {
-  const { state, currentUser, mutate, changePassword, exportCSV } = useERP();
+  const { state, currentUser, mutate, changePassword, exportCSV, isMutating } = useERP();
 
   const myAssignments = state.teacherAssignments.filter((ta) => ta.teacherId === currentUser?.id);
   const mySectionIds = Array.from(new Set(myAssignments.map((ta) => ta.sectionId)));
@@ -46,31 +47,23 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
 
   // Attendance Recording State
   const [attDate, setAttDate] = useState(() => getPakistanDate());
-  const [attDraft, setAttDraft] = useState<
+  const [attEdits, setAttEdits] = useState<
     Record<string, { status: AttendanceStatus; remarks: string }>
   >({});
-  const [hasUnsavedAttendance, setHasUnsavedAttendance] = useState(false);
-  const [attSavedBanner, setAttSavedBanner] = useState<string | null>(null);
+  const [attendanceError, setAttendanceError] = useState('');
+  const hasUnsavedAttendance = !!attendanceError || Object.keys(attEdits).length > 0;
   const [marksSavedBanner, setMarksSavedBanner] = useState<string | null>(null);
 
   const enrolledInSelectedSection = state.studentProfiles.filter(
     (sp) => sp.sectionId === selectedSectionId
   );
 
-  useEffect(() => {
-    const nextMap: Record<string, { status: AttendanceStatus; remarks: string }> = {};
-    enrolledInSelectedSection.forEach((sp) => {
-      const existing = state.attendanceRecords.find(
-        (r) => r.studentId === sp.userId && r.sectionId === selectedSectionId && r.date === attDate
-      );
-      nextMap[sp.userId] = {
-        status: existing?.status || 'Present',
-        remarks: existing?.remarks || '',
-      };
-    });
-    setAttDraft(nextMap);
-    setHasUnsavedAttendance(false);
-  }, [selectedSectionId, attDate, state.attendanceRecords]);
+  const register = useMemo(
+    () => activeTab === 'attendance'
+      ? attendanceRegister(state.attendanceRecords, state.studentProfiles, selectedSectionId, attDate)
+      : null,
+    [activeTab, state.attendanceRecords, state.studentProfiles, selectedSectionId, attDate]
+  );
 
   // Assessment Creation State
   const [quizTitle, setQuizTitle] = useState('');
@@ -114,7 +107,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         (m) => m.assessmentId === activeAssessment.id && m.studentId === sp.userId
       );
       nextMarks[sp.userId] = {
-        obtainedMarks: existing ? String(existing.obtainedMarks) : '0',
+        obtainedMarks: existing ? String(existing.obtainedMarks) : '',
         teacherRemarks: existing?.teacherRemarks || '',
         remarksVisibleToStudent: existing ? existing.remarksVisibleToStudent : true,
       };
@@ -764,27 +757,36 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   // ---------------------------------------------------------------------------
   // 3. CLASSROOM ATTENDANCE RECORDING (FAST WORKSPACE + UNSAVED INDICATOR)
   // ---------------------------------------------------------------------------
-  if (activeTab === 'attendance') {
-    const activeSec = mySections.find((s) => s.id === selectedSectionId) || mySections[0];
+  if (activeTab === 'attendance' && register) {
+    const activeSec = mySections.find((s) => s.id === selectedSectionId);
+    const canSave = !!activeSec && !!attDate && enrolledInSelectedSection.length > 0;
+    const entry = (id: string) => attEdits[id] ?? register.rows.get(id) ?? { status: 'Present' as const, remarks: '' };
+    const switchRegister = (change: () => void) => {
+      if (hasUnsavedAttendance && !window.confirm('Discard unsaved attendance changes?')) return;
+      setAttEdits({});
+      setAttendanceError('');
+      change();
+    };
 
     const markAllPresent = () => {
       const next: Record<string, { status: AttendanceStatus; remarks: string }> = {};
       enrolledInSelectedSection.forEach((sp) => {
         next[sp.userId] = {
           status: 'Present',
-          remarks: attDraft[sp.userId]?.remarks || '',
+          remarks: entry(sp.userId).remarks,
         };
       });
-      setAttDraft(next);
-      setHasUnsavedAttendance(true);
+      setAttEdits(next);
+      setAttendanceError('');
     };
 
     const handleSaveAttendance = async (sessionState: 'Draft' | 'Saved' | 'Finalized') => {
-      if (!activeSec) return;
+      if (!activeSec || !canSave || isMutating) return;
+      setAttendanceError('');
       const entries = enrolledInSelectedSection.map((sp) => ({
         studentId: sp.userId,
-        status: attDraft[sp.userId]?.status || 'Present',
-        remarks: attDraft[sp.userId]?.remarks || '',
+        status: entry(sp.userId).status,
+        remarks: entry(sp.userId).remarks,
       }));
       const res = await mutate(
         'SAVE_ATTENDANCE_BATCH',
@@ -797,15 +799,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         },
         `Attendance ${sessionState} for ${attDate}`
       );
-      setHasUnsavedAttendance(false);
       if (res.ok) {
-        setAttSavedBanner(`Attendance saved (${sessionState}) for ${attDate}`);
+        setAttEdits({});
+      } else {
+        setAttendanceError(res.error || 'Attendance could not be saved.');
       }
     };
 
     const draftCounts = enrolledInSelectedSection.reduce(
       (acc, sp) => {
-        const st = attDraft[sp.userId]?.status || 'Present';
+        const st = entry(sp.userId).status;
         if (st === 'Present') acc.present++;
         else if (st === 'Absent') acc.absent++;
         else if (st === 'Late') acc.late++;
@@ -816,7 +819,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     );
 
     return (
-      <div className="space-y-5">
+      <fieldset disabled={isMutating} aria-busy={isMutating} className="min-w-0 space-y-5">
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -839,7 +842,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             <select
               value={selectedSectionId}
-              onChange={(e) => setSelectedSectionId(e.target.value)}
+              aria-label="Attendance section"
+              onChange={(e) => switchRegister(() => setSelectedSectionId(e.target.value))}
               className="px-3 py-2 bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
             >
               {mySections.map((sec) => {
@@ -854,11 +858,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             <input
               type="date"
               value={attDate}
-              onChange={(e) => setAttDate(e.target.value)}
+              aria-label="Attendance date"
+              onChange={(e) => switchRegister(() => setAttDate(e.target.value))}
               className="px-3 py-2 font-mono bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl"
             />
             <button
               type="button"
+              disabled={!canSave}
               onClick={markAllPresent}
               className="px-3.5 py-2 font-semibold text-slate-700 dark:text-slate-200 bg-[#F6F8FC] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-xl hover:bg-slate-200/70 cursor-pointer"
             >
@@ -867,7 +873,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#F6F8FC] dark:bg-slate-800/60 border-b border-[#E2E8F0] dark:border-slate-800 text-slate-500">
@@ -880,7 +886,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {enrolledInSelectedSection.map((sp) => {
                 const u = state.users.find((usr) => usr.id === sp.userId);
-                const current = attDraft[sp.userId] || { status: 'Present', remarks: '' };
+                const current = entry(sp.userId);
                 return (
                   <tr key={sp.userId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
                     <td className="py-3 px-4 font-mono tabular-nums">{sp.rollNo}</td>
@@ -893,12 +899,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           <button
                             key={st}
                             type="button"
+                            aria-pressed={current.status === st}
                             onClick={() => {
-                              setAttDraft({
-                                ...attDraft,
+                              setAttEdits({
+                                ...attEdits,
                                 [sp.userId]: { ...current, status: st },
                               });
-                              setHasUnsavedAttendance(true);
+                              setAttendanceError('');
                             }}
                             className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
                               current.status === st
@@ -916,11 +923,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                         type="text"
                         value={current.remarks}
                         onChange={(e) => {
-                          setAttDraft({
-                            ...attDraft,
+                          setAttEdits({
+                            ...attEdits,
                             [sp.userId]: { ...current, remarks: e.target.value },
                           });
-                          setHasUnsavedAttendance(true);
+                          setAttendanceError('');
                         }}
                         placeholder="Optional note..."
                         className="w-full px-3 py-1.5 bg-[#F6F8FC] dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl"
@@ -933,21 +940,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           </table>
 
           <div className="p-4 bg-[#F6F8FC] dark:bg-slate-800/40 border-t border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-slate-500 flex items-center gap-2">
-              {attSavedBanner && !hasUnsavedAttendance ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
-                  <CheckCircle2 className="w-4 h-4" />
-                  {attSavedBanner}
-                </span>
-              ) : hasUnsavedAttendance ? (
-                'You have unsaved attendance changes for this class.'
-              ) : (
-                'All attendance records for this date are saved.'
-              )}
+            <div role="status" className="text-xs text-slate-600 dark:text-slate-300">
+              {attendanceError && <p className="text-red-700 dark:text-red-300">{attendanceError}</p>}
+              {isMutating ? 'Saving…' : hasUnsavedAttendance
+                ? 'You have unsaved attendance changes for this class.'
+                : register.status}
             </div>
             <div className="flex items-center gap-3">
               <button
                 type="button"
+                disabled={!canSave}
                 onClick={() => handleSaveAttendance('Draft')}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-white cursor-pointer"
               >
@@ -955,6 +957,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
               </button>
               <button
                 type="button"
+                disabled={!canSave}
                 onClick={() => handleSaveAttendance('Finalized')}
                 className="px-5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
               >
@@ -963,7 +966,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
     );
   }
 
@@ -1150,9 +1153,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
 
     const saveMarks = async (publishResults: boolean) => {
       if (!activeAssessment) return;
-      const marksEntries = studentsInAss.map((sp) => ({
+      const filled = studentsInAss.filter(sp => marksSheet[sp.userId]?.obtainedMarks.trim());
+      if (!filled.length) return window.alert('Enter at least one mark. Use 0 for a zero score.');
+      if (filled.length < studentsInAss.length && !window.confirm(
+        'Blank rows will stay unchanged. Continue with only the entered marks?'
+      )) return;
+      const marksEntries = filled.map((sp) => ({
         studentId: sp.userId,
-        obtainedMarks: Number(marksSheet[sp.userId]?.obtainedMarks || 0),
+        obtainedMarks: Number(marksSheet[sp.userId].obtainedMarks),
         teacherRemarks: marksSheet[sp.userId]?.teacherRemarks || '',
         remarksVisibleToStudent: marksSheet[sp.userId]?.remarksVisibleToStudent !== false,
       }));
@@ -1225,7 +1233,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                 {studentsInAss.map((sp) => {
                   const u = state.users.find((usr) => usr.id === sp.userId);
                   const row = marksSheet[sp.userId] || {
-                    obtainedMarks: '0',
+                    obtainedMarks: '',
                     teacherRemarks: '',
                     remarksVisibleToStudent: true,
                   };
@@ -1262,7 +1270,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                         />
                       </td>
                       <td className="py-2.5 px-4 font-mono">
-                        <span className="font-bold">{calc.grade}</span> ({calc.percentage}%)
+                        {row.obtainedMarks.trim() ? <><span className="font-bold">{calc.grade}</span> ({calc.percentage}%)</> : '—'}
                       </td>
                       <td className="py-2.5 px-4">
                         <input
@@ -1312,15 +1320,17 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
+                    disabled={activeAssessment.workflowStatus === 'Locked' || activeAssessment.workflowStatus === 'Approved'}
                     onClick={() => saveMarks(false)}
-                    className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-white cursor-pointer"
+                    className="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-white cursor-pointer"
                   >
                     Save Draft Marks
                   </button>
                   <button
                     type="button"
+                    disabled={activeAssessment.workflowStatus === 'Locked'}
                     onClick={() => saveMarks(true)}
-                    className="px-5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
+                    className="disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2 text-xs font-semibold text-white bg-[#1e5b48] hover:bg-[#174a3b] rounded-xl cursor-pointer"
                   >
                     Publish Results
                   </button>

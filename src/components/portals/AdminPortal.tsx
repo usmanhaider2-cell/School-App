@@ -37,19 +37,20 @@ import {
   PrintableChallanModal,
   StatusIndicator,
 } from '../ui/PrintDocuments.tsx';
-import { AdminSecondaryModules } from './AdminSecondaryModules.tsx';
-import { AdminExamsResults } from './AdminExamsResults.tsx';
-import { AdminFinance } from './AdminFinance.tsx';
-import { UserAccountManagement } from './UserAccountManagement.tsx';
+const AdminSecondaryModules = React.lazy(() => import('./AdminSecondaryModules.tsx').then(m => ({ default: m.AdminSecondaryModules })));
+const AdminExamsResults = React.lazy(() => import('./AdminExamsResults.tsx').then(m => ({ default: m.AdminExamsResults })));
+const AdminFinance = React.lazy(() => import('./AdminFinance.tsx').then(m => ({ default: m.AdminFinance })));
+const UserAccountManagement = React.lazy(() => import('./UserAccountManagement.tsx').then(m => ({ default: m.UserAccountManagement })));
 import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
 
 interface AdminPortalProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  selectedStudentId: string;
+  setSelectedStudentId: (id: string) => void;
 }
 
 const adminSubTabMemory: {
-  selectedStudentId?: string;
   userSubTab: 'students' | 'teachers' | 'create' | 'passwords';
   acadSubTab: 'classes' | 'subjects' | 'assignments' | 'transfers';
   attSubTab: 'mark' | 'daily' | 'reports' | 'corrections';
@@ -61,18 +62,11 @@ const adminSubTabMemory: {
   finSubTab: 'challans',
 };
 
-export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTab }) => {
-  const { state, currentUser, mutate, exportCSV, addToast } = useERP();
+const SchoolDocuments = React.lazy(() => import('./SchoolDocuments.tsx'));
 
-  const [selectedStudentId, setSelectedStudentIdState] = useState<string>(() =>
-    state.studentProfiles.some((profile) => profile.userId === adminSubTabMemory.selectedStudentId)
-      ? adminSubTabMemory.selectedStudentId!
-      : state.studentProfiles[0]?.userId || ''
-  );
-  const setSelectedStudentId = (id: string) => {
-    adminSubTabMemory.selectedStudentId = id;
-    setSelectedStudentIdState(id);
-  };
+export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTab, selectedStudentId, setSelectedStudentId }) => {
+  const { state, currentUser, mutate, exportCSV, addToast } = useERP();
+  const userIndex = useMemo(() => new Map(state.users.map(u => [u.id, u])), [state.users]);
 
   // Sub-tab states for primary modules
   const [userSubTab, setUserSubTabState] = useState<'students' | 'teachers' | 'create' | 'passwords'>(
@@ -347,11 +341,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 'UPDATE_STUDENT_PROFILE',
                 {
                   studentId: targetUser.id,
-                  fullName: editFullName,
-                  phone: editPhone,
-                  address: editAddress,
-                  guardianName: editGuardianName,
-                  guardianPhone: editGuardianPhone,
+                  updates: {
+                    fullName: editFullName,
+                    phone: editPhone,
+                    address: editAddress,
+                    guardianName: editGuardianName,
+                    guardianPhone: editGuardianPhone,
+                  },
                 },
                 'Student Details Updated'
               );
@@ -361,12 +357,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 'UPDATE_TEACHER_PROFILE',
                 {
                   teacherId: targetUser.id,
-                  fullName: editFullName,
-                  phone: editPhone,
-                  address: editAddress,
-                  department: editDept,
-                  qualification: editQual,
-                  specialization: editSpec,
+                  updates: {
+                    fullName: editFullName,
+                    phone: editPhone,
+                    address: editAddress,
+                    department: editDept,
+                    qualification: editQual,
+                    specialization: editSpec,
+                  },
                 },
                 'Teacher Details Updated'
               );
@@ -583,6 +581,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     };
   }, [state]);
 
+  if (activeTab === 'documents') {
+    return <React.Suspense fallback={<p>Loading documents…</p>}><SchoolDocuments /></React.Suspense>;
+  }
+
   // Delegate secondary tabs to AdminSecondaryModules
   if (
     [
@@ -598,6 +600,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   ) {
     return (
       <AdminSecondaryModules
+        key={activeTab === 'student-profiles' ? selectedStudentId : activeTab}
         activeTab={activeTab}
         selectedStudentId={selectedStudentId}
         setSelectedStudentId={setSelectedStudentId}
@@ -1360,7 +1363,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   if (activeTab === 'users-legacy') {
     const filteredStudents = state.studentProfiles
       .filter((sp) => {
-        const u = state.users.find((usr) => usr.id === sp.userId);
+        const u = userIndex.get(sp.userId);
         if (!u) return false;
         const matchesSearch =
           u.fullName.toLowerCase().includes(userSearch.toLowerCase()) ||
@@ -1371,8 +1374,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
         return matchesSearch && matchesClass && matchesStatus;
       })
       .sort((a, b) => {
-        const uA = state.users.find((u) => u.id === a.userId)!;
-        const uB = state.users.find((u) => u.id === b.userId)!;
+        const uA = userIndex.get(a.userId)!;
+        const uB = userIndex.get(b.userId)!;
         let cmp = 0;
         if (sortField === 'name') cmp = uA.fullName.localeCompare(uB.fullName);
         else if (sortField === 'id') cmp = a.admissionNo.localeCompare(b.admissionNo);
@@ -1382,7 +1385,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
     const filteredTeachers = state.teacherProfiles
       .filter((tp) => {
-        const u = state.users.find((usr) => usr.id === tp.userId);
+        const u = userIndex.get(tp.userId);
         if (!u) return false;
         const matchesStatus = userStatusFilter === 'ALL' || u.status === userStatusFilter;
         return (
@@ -1393,8 +1396,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
         );
       })
       .sort((a, b) => {
-        const uA = state.users.find((u) => u.id === a.userId)!;
-        const uB = state.users.find((u) => u.id === b.userId)!;
+        const uA = userIndex.get(a.userId)!;
+        const uB = userIndex.get(b.userId)!;
         let cmp = 0;
         if (sortField === 'name') cmp = uA.fullName.localeCompare(uB.fullName);
         else if (sortField === 'id') cmp = a.employeeId.localeCompare(b.employeeId);
@@ -1701,7 +1704,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                     {pagedStudents.map((sp) => {
-                      const u = state.users.find((usr) => usr.id === sp.userId)!;
+                      const u = userIndex.get(sp.userId)!;
                       const cls = state.classes.find((c) => c.id === sp.classId);
                       const sec = state.sections.find((s) => s.id === sp.sectionId);
                       const isSelected = selectedUserIds.includes(sp.userId);
@@ -1863,7 +1866,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   </thead>
                   <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                     {pagedTeachers.map((tp) => {
-                      const u = state.users.find((usr) => usr.id === tp.userId)!;
+                      const u = userIndex.get(tp.userId)!;
                       const assigns = state.teacherAssignments.filter((ta) => ta.teacherId === tp.userId);
                       return (
                         <tr key={tp.userId} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
@@ -2907,7 +2910,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 >
                   {state.studentProfiles.map((sp) => {
-                    const u = state.users.find((usr) => usr.id === sp.userId);
+                    const u = userIndex.get(sp.userId);
                     return (
                       <option key={sp.userId} value={sp.userId}>
                         {u?.fullName} ({sp.admissionNo})
@@ -3135,7 +3138,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                   {roster.map((sp) => {
-                    const u = state.users.find((usr) => usr.id === sp.userId);
+                    const u = userIndex.get(sp.userId);
                     const existing = state.attendanceRecords.find(
                       (r) =>
                         r.sectionId === activeSecId &&
@@ -3297,7 +3300,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {state.studentProfiles.map((sp) => {
-                  const u = state.users.find((usr) => usr.id === sp.userId);
+                  const u = userIndex.get(sp.userId);
                   const recs = state.attendanceRecords.filter((r) => r.studentId === sp.userId);
                   const stats = calculateAttendanceStats(
                     recs,
@@ -3340,7 +3343,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 >
                   {state.studentProfiles.map((sp) => {
-                    const u = state.users.find((usr) => usr.id === sp.userId);
+                    const u = userIndex.get(sp.userId);
                     return (
                       <option key={sp.userId} value={sp.userId}>
                         {u?.fullName} ({sp.admissionNo})
@@ -3591,7 +3594,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 >
                   {state.studentProfiles.map((sp) => {
-                    const u = state.users.find((usr) => usr.id === sp.userId);
+                    const u = userIndex.get(sp.userId);
                     return (
                       <option key={sp.userId} value={sp.userId}>
                         {u?.fullName} ({sp.admissionNo})
@@ -3902,7 +3905,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
               >
                 {state.studentProfiles.map((sp) => {
-                  const u = state.users.find((usr) => usr.id === sp.userId);
+                  const u = userIndex.get(sp.userId);
                   return (
                     <option key={sp.userId} value={sp.userId}>
                       {u?.fullName} ({sp.admissionNo})

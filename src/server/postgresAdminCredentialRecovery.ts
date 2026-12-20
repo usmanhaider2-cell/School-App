@@ -173,6 +173,7 @@ export async function recoverAdminCredentialInPostgres(
       );
     }
 
+    await client.query('DELETE FROM public.sessions WHERE user_id = $1', [userId]);
     await client.query('COMMIT');
     transactionStarted = false;
     return { status: 'updated', userId };

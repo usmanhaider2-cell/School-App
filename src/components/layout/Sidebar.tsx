@@ -58,6 +58,8 @@ export const ADMIN_NAV: SidebarNavItem[] = [
   { id: 'academics', label: 'Classes & Subjects', group: 'ACADEMICS', icon: BookOpen },
   { id: 'attendance', label: 'Attendance', group: 'ACADEMICS', icon: CalendarCheck },
   { id: 'exams', label: 'Examinations & Results', group: 'ACADEMICS', icon: Award },
+  { id: 'finance', label: 'Fees & Payments', group: 'FINANCE', icon: DollarSign },
+  { id: 'documents', label: 'School Documents', group: 'ACADEMICS', icon: FileSpreadsheet },
   { id: 'users', label: 'User Accounts', group: 'ADMINISTRATION', icon: Users },
   { id: 'profile', label: 'My Profile', group: 'ADMINISTRATION', icon: UserCheck },
   { id: 'school-settings', label: 'Settings', group: 'ADMINISTRATION', icon: Settings },

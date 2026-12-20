@@ -1,3 +1,4 @@
+import { usePage } from '../ui/usePage.tsx';
 import { activePeriod } from '../../utils/academicCalendar.ts';
 import { canAccessAdminModule } from '../../utils/adminPermissions.ts';
 import React, { useState } from 'react';
@@ -134,14 +135,12 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
 
   const classSummaries = state.classes
     .map((schoolClass) => {
-      const classAssessments = publishedAssessments.filter(
-        (assessment) => assessment.classId === schoolClass.id
-      );
+
       const classMarks = publishedMarks.filter((mark) =>
-        classAssessments.some((assessment) => assessment.id === mark.assessmentId)
+        assessmentsById.get(mark.assessmentId)?.classId === schoolClass.id
       );
       const max = classMarks.reduce((sum, mark) => {
-        const assessment = classAssessments.find((item) => item.id === mark.assessmentId);
+        const assessment = assessmentsById.get(mark.assessmentId);
         return sum + (assessment?.maxMarks || 0);
       }, 0);
       const obtained = classMarks.reduce((sum, mark) => sum + mark.obtainedMarks, 0);
@@ -157,7 +156,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
     .map((subject) => {
       const assessments = publishedAssessments.filter((assessment) => assessment.subjectId === subject.id);
       const marks = publishedMarks.filter((mark) =>
-        assessments.some((assessment) => assessment.id === mark.assessmentId)
+        assessmentsById.get(mark.assessmentId)?.subjectId === subject.id
       );
       const max = marks.reduce((sum, mark) => {
         const assessment = assessments.find((item) => item.id === mark.assessmentId);
@@ -187,10 +186,11 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
     .filter((item) => item.average !== null)
     .sort((left, right) => left.date.localeCompare(right.date));
 
+  const usersById = new Map(state.users.map(u => [u.id, u]));
   const allStudents = state.studentProfiles
     .map((profile) => ({
       profile,
-      user: state.users.find((user) => user.id === profile.userId),
+      user: usersById.get(profile.userId),
       schoolClass: state.classes.find((item) => item.id === profile.classId),
       schoolSection: state.sections.find((item) => item.id === profile.sectionId),
     }))
@@ -330,6 +330,11 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
   const openReportCard = (studentId: string) => {
     setReportStudentId(studentId);
   };
+
+  const matchingPerformanceStudentsPage = usePage(matchingPerformanceStudents, 'Student performance', [performanceClass, performanceQuery, performanceSection]);
+  const performanceMarksPage = usePage(performanceMarks, 'Marks', [performanceStudentId]);
+  const filteredAssessmentsPage = usePage(filteredAssessments, 'Assessments', [assessmentClass, assessmentStatus, assessmentQuery, assessmentSort, assessmentType]);
+  const matchingReportStudentsPage = usePage(matchingReportStudents, 'Report cards', [reportQuery, reportClass]);
 
   return (
     <div className="space-y-5">
@@ -497,15 +502,15 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
             )}
             {performanceQuery.trim() && (
               <div className="mt-3 max-h-52 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                {matchingPerformanceStudents.length ? matchingPerformanceStudents.slice(0, 50).map(({ profile, user, schoolClass, schoolSection }) => (
+                {matchingPerformanceStudents.length ? matchingPerformanceStudentsPage.rows.map(({ profile, user, schoolClass, schoolSection }) => (
                   <button key={profile.userId} type="button" onClick={() => setPerformanceStudentId(profile.userId)} className="flex min-h-12 w-full flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
                     <span className="text-xs font-semibold text-slate-900 dark:text-white">{user?.fullName}</span>
                     <span className="text-[11px] text-slate-500">{profile.admissionNo} · {schoolClass?.name} · {schoolSection?.name}</span>
                   </button>
                 )) : <p className="p-3 text-xs text-slate-500">No students match this search and filter combination.</p>}
-                {matchingPerformanceStudents.length > 50 && <p className="p-2 text-[10px] text-slate-500">Showing first 50 matches. Add a class or section filter to narrow the list.</p>}
               </div>
             )}
+          {performanceQuery.trim() && matchingPerformanceStudentsPage.controls}
           </section>
 
           {selectedPerformanceStudent && (
@@ -551,7 +556,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
                       <tr><th className="px-4 py-3">Assessment</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-right">Score</th><th className="px-4 py-3">Grade</th><th className="px-4 py-3">Status</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {performanceMarks.length ? performanceMarks.map(({ assessment, mark }) => {
+                      {performanceMarks.length ? performanceMarksPage.rows.map(({ assessment, mark }) => {
                         const isPublished = assessment.workflowStatus === 'Approved' || assessment.workflowStatus === 'Locked';
                         const percentage = mark && isPublished ? calculateGrade(mark.obtainedMarks, assessment.maxMarks).percentage : null;
                         return (
@@ -572,6 +577,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
                     </tbody>
                   </table>
                 </div>
+          {performanceMarksPage.controls}
               </section>
             </>
           )}
@@ -693,7 +699,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
                   <tr><th className="px-4 py-3">Assessment</th><th className="px-4 py-3">Type · subject</th><th className="px-4 py-3">Class · section</th><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-right">Assessed</th><th className="px-4 py-3 text-right">Average</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Results</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredAssessments.map((assessment) => {
+                  {filteredAssessmentsPage.rows.map((assessment) => {
                     const marks = marksByAssessment.get(assessment.id) || [];
                     const classSize = studentsBySection.get(`${assessment.classId}:${assessment.sectionId}`) || 0;
                     const averageValue = assessmentAverageById.get(assessment.id) ?? -1;
@@ -729,6 +735,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
                 </tbody>
               </table>
             </div>
+          {filteredAssessmentsPage.controls}
           </section>
         </div>
       )}
@@ -744,7 +751,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
               <label className="relative">
                 <span className="sr-only">Search students for report cards</span>
                 <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" aria-hidden="true" />
-                <input className={`${inputClass} w-full pl-9`} value={reportQuery} onChange={(event) => setReportQuery(event.target.value)} placeholder="Search by student name or ID" />
+                <input className={`${inputClass} w-full pl-9`} aria-label="Search report cards" value={reportQuery} onChange={(event) => setReportQuery(event.target.value)} placeholder="Search by student name or ID" />
               </label>
               <select aria-label="Filter reports by class" className={inputClass} value={reportClass} onChange={(event) => setReportClass(event.target.value)}>
                 <option value="all">All classes</option>
@@ -758,7 +765,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
                 <tr><th className="px-4 py-3">Student</th><th className="px-4 py-3">Admission no.</th><th className="px-4 py-3">Class · section</th><th className="px-4 py-3 text-right">Published assessments</th><th className="px-4 py-3 text-right">Report</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {matchingReportStudents.map(({ profile, user, schoolClass, schoolSection }) => {
+                {matchingReportStudentsPage.rows.map(({ profile, user, schoolClass, schoolSection }) => {
                   const publishedCount = publishedMarkCountByStudent.get(profile.userId) || 0;
                   return <tr key={profile.userId}>
                     <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">{user?.fullName}</td>
@@ -772,6 +779,7 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
               </tbody>
             </table>
           </div>
+          {matchingReportStudentsPage.controls}
         </section>
       )}
 

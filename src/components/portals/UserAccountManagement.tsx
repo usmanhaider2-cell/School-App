@@ -19,7 +19,7 @@ export const UserAccountManagement: React.FC<{
   initialRole?: Role;
   autoOpenCreate?: boolean;
 }> = ({ initialRole, autoOpenCreate = true }) => {
-  const { state, currentUser, mutate } = useERP();
+  const { state, currentUser, mutate, isMutating } = useERP();
   const canManageUsers = canAccessAdminModule(currentUser, 'users', 'manage');
   const canManageAdministrators = isFullAccessAdmin(currentUser);
   const [role, setRole] = useState<DirectoryRole>(initialRole || 'Student');
@@ -168,6 +168,17 @@ export const UserAccountManagement: React.FC<{
     !studentProfilesByUser.has(user.id),
   );
 
+  const [invitation, setInvitation] = useState<{ email: string; role: Role; approved?: boolean; demoLink?: string }>();
+  const inviteEmail = newAccount.email.trim().toLowerCase();
+  const currentInvite = invitation?.email === inviteEmail && invitation.role === role ? invitation : undefined;
+
+  const requestVerification = async () => {
+    setFormError('');
+    const result = await mutate('REQUEST_ACCOUNT_EMAIL', { role, email: inviteEmail });
+    if (!result.ok) return setFormError(result.error || 'Could not send an invitation.');
+    setInvitation({ email: inviteEmail, role, approved: result.approved, demoLink: result.demoLink });
+  };
+
   const submitNewAccount = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
@@ -221,6 +232,7 @@ export const UserAccountManagement: React.FC<{
     }, verifiedSignup ? 'Student enrolled' : `${role} Account Created`);
     if (result.ok) {
       setCreateOpen(false);
+      setInvitation(undefined);
       setNewAccount((previous) => ({
         ...previous,
         fullName: '',
@@ -632,6 +644,25 @@ export const UserAccountManagement: React.FC<{
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-medium">Full name<input required value={newAccount.fullName} onChange={(event) => setField('fullName', event.target.value)} className={`${inputClass} mt-1`} /></label>
               <label className="block text-sm font-medium">Email<input required type="email" value={newAccount.email} onChange={(event) => setField('email', event.target.value)} className={`${inputClass} mt-1`} /></label>
+              {!verifiedSignup && (
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
+                  <p role="status" className="text-xs leading-relaxed">
+                    {currentInvite?.approved ? 'Email confirmed. Create this account within 30 minutes of confirmation.'
+                      : currentInvite ? 'Ask the recipient to open the link and confirm their email. Then click Create account. The link expires in 30 minutes.'
+                      : 'Before creating an account, send a link to verify that the recipient owns this email address.'}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-4 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                    <button type="button" disabled={!inviteEmail || !canCreateRole(role) || isMutating}
+                      onClick={requestVerification} className="disabled:opacity-50">
+                      {currentInvite ? 'Check or resend verification' : 'Send verification link'}
+                    </button>
+                    {currentInvite?.demoLink && <a target="_blank" rel="noopener noreferrer"
+                      href={new URL(currentInvite.demoLink).pathname + new URL(currentInvite.demoLink).hash}>
+                      Open demo invitation
+                    </a>}
+                  </div>
+                </div>
+              )}
               {!verifiedSignup && <label className="block text-sm font-medium">Username<input required value={newAccount.username} onChange={(event) => setField('username', event.target.value)} className={`${inputClass} mt-1`} /></label>}
               <label className="block text-sm font-medium">Phone (optional)<input type="tel" value={newAccount.phone} onChange={(event) => setField('phone', event.target.value)} className={`${inputClass} mt-1`} /></label>
               {role === 'Student' && (
@@ -696,7 +727,7 @@ export const UserAccountManagement: React.FC<{
             {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{formError}</p>}
             <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
               <button type="button" onClick={() => setCreateOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700">Cancel</button>
-              <button type="submit" disabled={!canCreateRole(role)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">{verifiedSignup ? 'Enroll student' : 'Create account'}</button>
+              <button type="submit" disabled={isMutating || !canCreateRole(role)} className="rounded-lg bg-[#1e5b48] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#174a3b] disabled:opacity-50">{verifiedSignup ? 'Enroll student' : 'Create account'}</button>
             </div>
           </form>
         </div>

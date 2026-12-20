@@ -1,0 +1,234 @@
+.sd-print {
+  display: none;
+}
+.sd-preview {
+  overflow: auto;
+  container-type: inline-size;
+}
+.sd-paper {
+  background: white;
+  color: #162c34;
+  width: 190mm;
+  min-height: 275mm;
+  font:
+    10pt/1.45 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+  margin: auto;
+  color-scheme: light;
+}
+@container (width < 190mm) {
+  .sd-preview .sd-paper {
+    zoom: calc(100cqw / 190mm);
+  }
+}
+.sd-sheet {
+  display: flex;
+  flex-direction: column;
+  padding: 7mm;
+  border: 1px solid #a4b7b1;
+  border-top: 5px solid #195141;
+  min-height: 268mm;
+}
+.sd-sheet header,
+.sd-sheet footer,
+.sd-identity,
+.sd-card > div,
+.sd-card section {
+  display: flex;
+  align-items: center;
+  gap: 4mm;
+}
+.sd-sheet header {
+  border-bottom: 1px solid #9fb2aa;
+  padding-bottom: 4mm;
+}
+.sd-sheet header strong {
+  font:
+    bold 15pt/1.2 Georgia,
+    serif;
+  color: #174a3b;
+}
+.sd-sheet small,
+.sd-card span,
+.sd-card small,
+.sd-card b {
+  display: block;
+}
+.sd-sheet header span {
+  margin-left: auto;
+  text-align: right;
+  font-size: 9pt;
+  white-space: nowrap;
+}
+.sd-sheet h2 {
+  color: #153f35;
+  text-align: center;
+  font:
+    bold 21pt Georgia,
+    serif;
+  margin: 6mm 0 2mm;
+}
+.sd-sheet .sd-sub {
+  text-align: center;
+  color: #44635a;
+  font-size: 11pt;
+}
+.sd-sheet p {
+  margin: 3mm 0;
+}
+.sd-identity {
+  padding: 3mm;
+  margin: 5mm 0;
+  background: #edf5f2;
+  border-block: 1px solid #cdded7;
+}
+.sd-identity b {
+  margin-right: auto;
+  font-size: 12pt;
+}
+.sd-sheet dl {
+  margin: 8mm 0;
+}
+.sd-sheet dl div {
+  display: grid;
+  grid-template-columns: 48mm 1fr;
+  padding: 3mm 0;
+  min-height: 12mm;
+  border-bottom: 1px solid #abbab4;
+}
+.sd-sheet dt {
+  font-weight: bold;
+}
+.sd-sheet dd {
+  white-space: pre-wrap;
+}
+.sd-sheet .sd-letter {
+  font:
+    14pt/1.85 Georgia,
+    serif;
+  margin: 12mm 0;
+}
+.sd-sheet table {
+  width: 100%;
+  margin: 4mm 0;
+  border-collapse: collapse;
+  font-size: 9pt;
+}
+.sd-sheet th,
+.sd-sheet td {
+  text-align: left;
+  padding: 2mm;
+  border: 1px solid #afbfb8;
+}
+.sd-sheet th {
+  background: #e2eee9;
+  color: #153f35;
+}
+.sd-sheet tr,
+.sd-sheet dl div,
+.sd-sheet footer,
+.sd-card {
+  break-inside: avoid;
+}
+.sd-register {
+  table-layout: fixed;
+}
+.sd-sheet .sd-register :is(td, th) {
+  text-align: center;
+  font-size: 7pt;
+  padding: 0.75mm 0;
+}
+.sd-sheet .sd-register :is(th, td):first-child {
+  width: 42mm;
+  text-align: left;
+  padding-left: 1mm;
+}
+.sd-sum {
+  font-weight: bold;
+  text-align: right;
+}
+.sd-sheet footer {
+  margin-top: auto;
+  justify-content: space-between;
+  padding-top: 16mm;
+  font-size: 9pt;
+}
+.sd-sheet footer span {
+  min-width: 45mm;
+  text-align: center;
+  padding-top: 2mm;
+  border-top: 1px solid #51675f;
+}
+.sd-cards {
+  display: grid;
+  grid-template-columns: repeat(2, 86mm);
+  gap: 6mm;
+  padding: 6mm;
+}
+.sd-card {
+  border: 1px solid #3f6559;
+  border-top: 1.7mm solid #174a3b;
+  border-radius: 3mm;
+  min-height: 54mm;
+  padding: 2.5mm 3mm;
+  font-size: 8.5pt;
+}
+.sd-card > div {
+  border-bottom: 1px solid #c6d4ce;
+  padding-bottom: 1.5mm;
+  font:
+    bold 10pt/1.12 Georgia,
+    serif;
+  color: #174a3b;
+  gap: 2mm;
+}
+.sd-card section {
+  justify-content: space-between;
+  gap: 1mm;
+  margin-top: 2mm;
+}
+.sd-card svg {
+  flex: none;
+}
+.sd-card small {
+  color: #316653;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: bold;
+}
+.sd-card b {
+  font-size: 11pt;
+  line-height: 1.15;
+  margin: 1mm 0;
+}
+@page schoolDocument {
+  size: A4 portrait;
+  margin: 10mm;
+}
+@media print {
+  body:has(> .sd-print) > :not(.sd-print) {
+    display: none !important;
+  }
+  html:has(.sd-print),
+  body:has(.sd-print) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .sd-print {
+    display: block;
+    page: schoolDocument;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .sd-paper {
+    width: 100%;
+    min-height: 0;
+  }
+  .sd-paper + .sd-paper {
+    break-before: page;
+  }
+}

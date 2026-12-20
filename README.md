@@ -1,6 +1,6 @@
 # Hussain High School Portal
 
-Install dependencies with `npm install`.
+See [operations and recovery](docs/OPERATIONS.md) for installation, checks, health probes and backup drills.
 
 ## Local demo
 
@@ -21,27 +21,55 @@ Run `npm run dev:school` to use the configured Supabase PostgreSQL database on
 port 3001. Production mode also uses PostgreSQL; it does not read or write the
 JSON database. Configure `SUPABASE_DATABASE_URL` and the verified Supabase CA
 certificate only in the server environment. Database access stays server-side.
-The API reloads its relational state from PostgreSQL for each request and
-commits mutations in database transactions. Run `npm run build` before starting
+Student and teacher reads use scoped SQL snapshots. Administrative reads and
+most writes still load broad snapshots. Multi-row saves use transactions. Run `npm run build` before starting
 the production server with `NODE_ENV=production` and `npm start`.
 
-## Student signup and password recovery
+## Account email and password recovery
 
-Copy the mail settings from .env.example into your local .env or hosting
-environment. Set APP_URL to the public HTTPS origin students use to open the
-portal, SMTP_URL to your provider's authenticated SMTP URL, and SMTP_FROM to
-a sender address authorized by that provider. Restart the school server after
-changing these settings.
+Use `npm run dev` for a local demo on port 3002. The demo displays links
+and recovery codes in the portal and sends no mail. Its changes stay in memory.
+Keep demo mode local.
 
-Students select **Create an account**, enter their email, and open the
-verification link to finish setting up their account. The link expires after
-30 minutes and can be used once. To enroll a verified student, school staff
-can open **User Accounts**, select **Add Student**, and enter the same email
-address with the student’s enrollment details.
-Password recovery sends a code to the account's email address.
+School mode requires a mail provider to verify new accounts. Existing accounts
+can still sign in. No schema change is needed for databases already running
+the portal with signup verification, password recovery and sessions.
 
-In the localhost demo, the verification link and recovery code are shown
-in the portal for testing. Demo changes stay in memory.
+1. Set `APP_URL` to the actual HTTPS origin of the portal. For local school
+   testing use `http://localhost:3001` and open emailed links on that computer.
+2. Set `SMTP_FROM` to the sender email address authorized by your provider.
+   Choose one delivery method in the server environment.
+   - For SMTP, set `SMTP_URL`. A Gmail example is
+     `smtps://YOUR_NAME%40gmail.com:APP_PASSWORD@smtp.gmail.com:465`.
+     Use a dedicated Google app password with two-step verification.
+     URL-encode credentials and omit spaces in the app password.
+   - For Brevo HTTPS, verify the sender, set `BREVO_API_KEY` and leave
+     `SMTP_URL` empty. The API key takes precedence if both are set.
+     Disable link tracking so the provider preserves URL fragments.
+3. Restart the server. Test with an inbox you control. Keep credentials
+   out of Git and browser environment variables. Email delivery providers
+   receive the destination address and message, including the one-time link.
+
+Students select **Create an account** and open the verification link within
+30 minutes to finish signup. Enrollment is a separate school action.
+An administrator can enroll a verified student using the same email.
+
+For new accounts under **User Accounts**, choose the role and enter the
+email, then select **Send verification link**. The recipient must open
+the link within 30 minutes and select **Confirm my email**. The same
+administrator can then create that account within 30 minutes. Changing the
+role or address requires separate confirmation. Update all school servers
+together so older versions cannot create accounts without this check.
+
+**Forgot password?** sends a reset link and recovery code to the active
+account's profile email. The admin login alias is not a separate mailbox
+for recovery. Only the latest code works for 15 minutes. Request a fresh
+code after this upgrade. Resetting the password closes existing sessions.
+The portal returns a generic acknowledgement regardless of account existence.
+If mail is missing, check spam, the provider delivery log, and server logs
+for a failed mail request. Wait at least a minute before resending.
+
+Run `npx tsx --test src/server/accountEmail.test.ts` for offline checks.
 
 ## Admin credential recovery
 
@@ -52,8 +80,9 @@ Use the separate interactive recovery command for school mode. Set
 create an account). The command reads the new password twice without echoing
 it, then requires you to type `RESET ADMIN <ADMIN_USER_ID>` exactly before it
 updates the existing credential row. The update runs in a transaction and
-clears any pending reset token. It does not update the JSON file, user record,
-role, permissions, or other database rows.
+clears pending reset tokens and revokes the selected administrator's sessions.
+The recovery role needs DELETE on public.sessions. The account role, permissions
+and JSON file stay unchanged.
 
 Run this from an interactive PowerShell terminal. Do not put the password in a
 command, argument, or environment variable:

@@ -10,3 +10,12 @@ certs/*.crt
 certs/*.pem
 data/northstar_erp_db.json
 data/northstar_erp_db.json.backup-*
+
+# Local data exports, database archives, private keys and transfer files
+/backups/
+/data/*.json
+*.dump
+*.backup
+*.patch
+*.key
+*.p12

@@ -149,9 +149,8 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   // ---------------------------------------------------------------------------
   if (activeTab === 'student-profiles') {
     const activeStudentId = selectedStudentId || state.studentProfiles[0]?.userId || '';
-    const sp =
-      state.studentProfiles.find((p) => p.userId === activeStudentId) ||
-      state.studentProfiles[0];
+    const sp = state.studentProfiles.find((p) => p.userId === activeStudentId);
+    const canManageStudents = canAccessAdminModule(currentUser, 'student-profiles', 'manage');
     const studentUser = state.users.find((u) => u.id === sp?.userId);
     const cls = state.classes.find((c) => c.id === sp?.classId);
     const sec = state.sections.find((s) => s.id === sp?.sectionId);
@@ -213,7 +212,9 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
               ) : (
                 <>
                   <h2 className="ui-page-title mt-1">Student profiles</h2>
-                  <p className="ui-page-description mt-1">No student records are available.</p>
+                  <p className="ui-page-description mt-1">
+                    {selectedStudentId ? 'This student record is unavailable. Search for another student.' : 'No student records are available.'}
+                  </p>
                 </>
               )}
             </div>
@@ -588,28 +589,30 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Account status
                   </h3>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(['Active', 'Inactive', 'Archived'] as const).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() =>
-                          mutate(
-                            'UPDATE_USER_STATUS',
-                            { userId: studentUser.id, status: st },
-                            `Account marked ${st}`
-                          )
-                        }
-                        className={`min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
-                          studentUser.status === st
-                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-indigo-600 dark:border-indigo-600'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        Set {st}
-                      </button>
-                    ))}
-                  </div>
+                  {canManageStudents ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['Active', 'Inactive', 'Archived'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() =>
+                            mutate(
+                              'UPDATE_USER_STATUS',
+                              { userId: studentUser.id, status: st },
+                              `Account marked ${st}`
+                            )
+                          }
+                          className={`min-h-9 px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                            studentUser.status === st
+                              ? 'bg-slate-900 text-white border-slate-900 dark:bg-indigo-600 dark:border-indigo-600'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          Set {st}
+                        </button>
+                      ))}
+                    </div>
+                  ) : <StatusIndicator status={studentUser.status} />}
                   <p className="text-xs leading-relaxed text-slate-500">
                     Deactivating or archiving an account blocks portal login while preserving all historical attendance, assessment marks, and fee challan transactions.
                   </p>

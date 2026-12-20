@@ -81,11 +81,13 @@ test('updates only the selected Admin credential in a locked transaction', async
     'SELECT',
     'SELECT',
     'UPDATE',
+    'DELETE',
     'COMMIT',
   ]);
   assert.match(pool.client.calls[1].text, /WHERE id = \$1 FOR UPDATE/);
   assert.match(pool.client.calls[2].text, /WHERE user_id = \$1 FOR UPDATE/);
 
+  assert.deepEqual(pool.client.calls[4], { text: 'DELETE FROM public.sessions WHERE user_id = $1', values: [adminId] });
   const update = pool.client.calls[3];
   assert.match(update.text, /SET password_hash = \$1/);
   assert.match(update.text, /password_salt = \$2/);
@@ -182,6 +184,14 @@ test('rolls back and releases the connection when PostgreSQL rejects the update'
 
   assert.equal(pool.client.calls.at(-1)?.text, 'ROLLBACK');
   assert.equal(pool.client.released, true);
+});
+
+test('session revocation failure rolls back administrator recovery', async () => {
+  const pool = new FakePool();
+  pool.client.failOn = 'DELETE FROM public.sessions';
+  await assert.rejects(() => recoverAdminCredentialInPostgres(pool, adminId, prompts()));
+  assert.equal(pool.client.calls.at(-1)?.text, 'ROLLBACK');
+  assert.ok(pool.client.released);
 });
 
 test('reports PostgreSQL diagnostics while redacting secrets and preserving stack context', () => {
