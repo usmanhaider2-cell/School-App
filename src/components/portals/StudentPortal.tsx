@@ -1,3 +1,4 @@
+import { assignmentTime } from '../../utils/timetable.ts';
 import React, { useState } from 'react';
 import {
   GraduationCap,
@@ -490,7 +491,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
                   <td className="px-4 py-3">
                     {state.users.find((user) => user.id === assignment.teacherId)?.fullName || '—'}
                   </td>
-                  <td className="px-4 py-3">{assignment.scheduleSlot}</td>
+                  <td className="px-4 py-3">{assignmentTime(state, assignment)}</td>
                 </tr>
               ))}
               {!classAssignments.length && (

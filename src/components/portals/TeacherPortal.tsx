@@ -1,3 +1,4 @@
+import { assignmentTime } from '../../utils/timetable.ts';
 import { activePeriod } from '../../utils/academicCalendar.ts';
 import { attendanceRegister } from '../../utils/attendanceRegister.ts';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -22,13 +23,14 @@ import { StatusIndicator } from '../ui/PrintDocuments.tsx';
 import { formatPKR, getPakistanDate } from '../../utils/localization.ts';
 
 interface TeacherPortalProps {
+  initialSection?: string;
   activeTab: string;
   setActiveTab: (tab: string) => void;
 }
 
 const formatTeacherMoney = (amount: number, _currency: string) => formatPKR(amount);
 
-export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActiveTab }) => {
+export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActiveTab, initialSection }) => {
   const { state, currentUser, mutate, changePassword, exportCSV, isMutating } = useERP();
 
   const myAssignments = state.teacherAssignments.filter((ta) => ta.teacherId === currentUser?.id);
@@ -38,7 +40,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   );
 
   const [selectedSectionId, setSelectedSectionId] = useState<string>(
-    mySections[0]?.id || ''
+    mySections.find(s=>s.id===initialSection)?.id || mySections[0]?.id || ''
   );
   const [classDetailTab, setClassDetailTab] = useState<
     'overview' | 'students' | 'attendance' | 'assessments' | 'results' | 'announcements'
@@ -345,7 +347,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                         {cls?.name} · {sec?.name} ({sec?.room})
                       </div>
                       <div className="font-mono text-[11px] text-slate-500 mt-1">
-                        {ta.scheduleSlot}
+                        {assignmentTime(state, ta)}
                       </div>
                     </div>
 
@@ -484,7 +486,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                       {sub?.name} ({sub?.code})
                     </div>
                     <div className="font-mono text-[11px] text-slate-500 mt-0.5">
-                      {sa.scheduleSlot}
+                      {assignmentTime(state, sa)}
                     </div>
                   </div>
                 );

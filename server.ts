@@ -1,3 +1,5 @@
+import { changeTimetable, visibleTimetables, TimetableError } from './src/server/timetable.ts';
+import { programme } from './src/utils/timetable.ts';
 import { challanInstructions } from './src/utils/challanInstructions.ts';
 import { assetEncoding, sendPortal } from './src/server/response.ts';
 import { prepareFeeStructure } from './src/server/feeStructure.ts';
@@ -232,6 +234,7 @@ function getAdminMutationRequirements(
     case 'CREATE_CLASS':
     case 'CREATE_SECTION':
     case 'CREATE_SUBJECT':
+    case 'UPDATE_TIMETABLE':
     case 'ASSIGN_TEACHER':
       return [{ module: 'academics', level: 'manage' }];
     case 'SAVE_ATTENDANCE_BATCH':
@@ -334,6 +337,7 @@ function addAuditLog(actor: User, action: string, moduleName: string, targetRef:
  * are never leaked across roles via API responses.
  */
 function getScopedStateForUser(user: User, erp = currentStorage().erp): ERPDatabaseState {
+  const timetables = visibleTimetables(erp,user);
   const redactUserContact = (directoryUser: User): User => ({
     ...directoryUser,
     email: '',
@@ -354,6 +358,7 @@ function getScopedStateForUser(user: User, erp = currentStorage().erp): ERPDatab
   if (user.role === 'Admin' && isFullAccessAdmin(user)) {
     return {
       ...erp,
+      timetables,
       feeChallans: syncedChallans,
       adminDashboardSummary: getAdminDashboardSummary(erp),
     };
@@ -434,6 +439,7 @@ function getScopedStateForUser(user: User, erp = currentStorage().erp): ERPDatab
         };
     const adminState: ERPDatabaseState = {
       ...erp,
+      timetables,
       schoolSettings: safeSchoolSettings,
       academicYears: canViewAcademics || canViewExams || canView('school-settings') ? erp.academicYears : [],
       academicTerms: canViewAcademics || canViewExams || canView('school-settings') ? erp.academicTerms : [],
@@ -505,6 +511,7 @@ function getScopedStateForUser(user: User, erp = currentStorage().erp): ERPDatab
         assignedSectionIds.has(section.id) && (!sectionId || section.id === sectionId)));
 
     return {
+      timetables,
       schoolSettings: erp.schoolSettings.teacherCanViewFeeStatus || erp.schoolSettings.teacherFeeCollectionEnabled
         ? erp.schoolSettings : publicSettings,
       academicYears: erp.academicYears,
@@ -570,6 +577,7 @@ function getScopedStateForUser(user: User, erp = currentStorage().erp): ERPDatab
     .map(redactUserContact);
 
   return {
+    timetables,
     schoolSettings: myProfile ? erp.schoolSettings : publicSettings,
     academicYears: erp.academicYears,
     academicTerms: erp.academicTerms,
@@ -1594,16 +1602,27 @@ async function startServer() {
           break;
         }
 
+        case 'UPDATE_TIMETABLE': {
+          if (!canAccessAdminModule(actor, 'academics','manage')) return res.status(403).json({error:'Academic management access required.'});
+          if (!DEMO_MODE && !erp.timetables) return res.status(409).json({error:'Apply database/timetable-phase1.sql before saving.'});
+          const details = changeTimetable(erp,actor,payload);
+          addAuditLog(actor,'Timetable '+payload.operation,'Academic Management',erp.schoolSettings.currentAcademicYearId,details);
+          break;
+        }
         case 'ASSIGN_TEACHER': {
           if (actor.role !== 'Admin') return res.status(403).json({ error: 'Admin permission required.' });
           const { teacherId, classId, sectionId, subjectId, scheduleSlot } = payload;
-          if (!teacherId || !classId || !sectionId || !subjectId) {
+          if (!teacherId || !classId || !sectionId || !subjectId ||
+              (scheduleSlot !== undefined && typeof scheduleSlot !== 'string')) {
             return res.status(400).json({ error: 'Teacher, class, section, and subject are required.' });
           }
           const duplicate = erp.teacherAssignments.find(
             (ta) => ta.classId === classId && ta.sectionId === sectionId && ta.subjectId === subjectId
           );
           if (duplicate) {
+            if (duplicate.teacherId !== teacherId && programme(erp)?.published?.lessons.some(l=>l.assignmentId===duplicate.id)) {
+              return res.status(409).json({error:'Remove these lessons from the published timetable before changing their teacher.'});
+            }
             duplicate.teacherId = teacherId;
             duplicate.scheduleSlot = scheduleSlot || duplicate.scheduleSlot;
           } else {
@@ -1614,7 +1633,7 @@ async function startServer() {
               sectionId,
               subjectId,
               academicYearId: erp.schoolSettings.currentAcademicYearId,
-              scheduleSlot: String(scheduleSlot || 'Mon / Wed / Fri · 09:00 AM').trim(),
+              scheduleSlot: String(scheduleSlot || '').trim(),
             });
           }
           addAuditLog(actor, 'Assigned Faculty to Class Subject', 'Academic Management', `${classId}/${sectionId} · ${subjectId}`, `Assigned teacher ${teacherId}.`);
@@ -2620,6 +2639,7 @@ async function startServer() {
         state: getScopedStateForUser(actor),
       });
     } catch (err: unknown) {
+      if (err instanceof TimetableError) return res.status(400).json({error:err.message});
       if (err instanceof CalendarConflict || err instanceof RecordConflict) return res.status(409).json({ error: err.message });
       if (err && typeof err === 'object' && 'code' in err && err.code === '23505') {
         return res.status(409).json({ error: 'Record already exists. Refresh and check before retrying.' });

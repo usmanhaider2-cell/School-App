@@ -14,6 +14,7 @@
 
 -- 1. Schools and institutional settings
 CREATE TABLE schools (
+  weekly_plans JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(weekly_plans) = 'array'),
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   code TEXT NOT NULL UNIQUE,

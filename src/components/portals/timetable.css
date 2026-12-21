@@ -1,0 +1,207 @@
+.tt {
+  font-size: 14px;
+  min-width: 0;
+  color: var(--color-text-primary);
+}
+.tt h2 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.tt .tt-row,
+.tt-fields {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tt label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+  max-width: 100%;
+}
+.tt :is(button, input, select) {
+  max-width: 100%;
+  min-width: 0;
+  color: inherit;
+  background: var(--bg-surface);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-subtle);
+}
+.tt button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.tt button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tt button:not(:disabled):hover {
+  border-color: #239579;
+}
+.tt button:is([aria-pressed='true'], .tt-primary) {
+  background: #184b3c;
+  color: white;
+  border-color: #184b3c;
+}
+.tt small,
+.tt-grid span,
+.tt-grid b {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tt small {
+  opacity: 0.82;
+  margin: 3px 0;
+}
+.tt-note,
+.tt-error {
+  padding: 12px;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #713f12;
+}
+.tt-note button {
+  background: white;
+}
+.tt-error {
+  background: #fff1f2;
+  color: #9f1239;
+}
+.tt-scroll {
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 14px;
+}
+.tt table {
+  width: 100%;
+  min-width: 650px;
+  text-align: left;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.tt :is(td, th) {
+  padding: 12px;
+  vertical-align: top;
+  border: 1px solid var(--color-border-subtle);
+}
+.tt .tt-grid :is(td, th) {
+  min-width: 128px;
+  overflow-wrap: anywhere;
+}
+.tt :is(.tt-rest, th) {
+  background: rgba(123, 150, 145, 0.1);
+}
+.tt .tt-current {
+  background: rgba(27, 175, 130, 0.14);
+  box-shadow: inset 0 0 0 2px #169670;
+}
+.tt .tt-grid button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  font-size: 13px;
+  padding: 6px;
+  background: transparent;
+}
+.tt-grid div + div {
+  border-top: 1px solid #ccc;
+  padding-top: 5px;
+  margin-top: 5px;
+}
+.tt-dialog {
+  margin: auto;
+  padding: 24px;
+  width: min(460px, 92vw);
+  color: var(--color-text-primary);
+}
+.tt-dialog::backdrop {
+  background: #0f172a88;
+}
+.tt-fields {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: 12px;
+}
+.tt-fields label {
+  flex: 1 1 118px;
+}
+.tt-paper {
+  display: none;
+}
+@page timetablePrint {
+  size: A4 landscape;
+  margin: 9mm;
+}
+@media print {
+  body:has(> .tt-paper) > :not(.tt-paper) {
+    display: none !important;
+  }
+  html:has(.tt-paper),
+  body:has(.tt-paper) {
+    page: timetablePrint;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .tt-paper {
+    display: block;
+    page: timetablePrint;
+    background: white;
+    color: #132239;
+    font:
+      10pt/1.2 Arial,
+      sans-serif;
+  }
+  .tt-paper header,
+  .tt-paper footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 3mm 0;
+    break-inside: avoid;
+  }
+  .tt-paper h1 {
+    font-size: 14pt;
+    font-weight: bold;
+    margin: 0 0 3px;
+  }
+  .tt-paper footer {
+    justify-content: space-between;
+    break-before: avoid;
+  }
+  .tt-paper table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 8pt;
+  }
+  .tt-paper :is(th, td) {
+    padding: 1.2mm;
+    border: 1px solid #9eacbf;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .tt-paper :is(small, span, b) {
+    display: block;
+    font-size: 7.5pt;
+  }
+  .tt-paper :is(tr, td div) {
+    break-inside: avoid;
+  }
+}

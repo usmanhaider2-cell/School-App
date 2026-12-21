@@ -1,3 +1,4 @@
+import { assignmentTime } from '../../utils/timetable.ts';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
@@ -183,7 +184,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   const [assignClassId, setAssignClassId] = useState(state.classes[0]?.id || '');
   const [assignSectionId, setAssignSectionId] = useState(state.sections[0]?.id || '');
   const [assignSubjectId, setAssignSubjectId] = useState(state.subjects[0]?.id || '');
-  const [assignSlot, setAssignSlot] = useState('');
 
   const [transferStudentId, setTransferStudentId] = useState(state.studentProfiles[0]?.userId || '');
   const [transferToClassId, setTransferToClassId] = useState('');
@@ -582,7 +582,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   }, [state]);
 
   if (activeTab === 'documents') {
-    return <React.Suspense fallback={<p>Loading documents…</p>}><SchoolDocuments /></React.Suspense>;
+    return (
+      <React.Suspense fallback={<p>Loading documents…</p>}>
+        <div className="mb-4 flex justify-end">
+          <button className="rounded-xl border px-4 py-2 font-semibold text-sm" onClick={() => setActiveTab('timetable')}>
+            Print timetables →
+          </button>
+        </div>
+        <SchoolDocuments />
+      </React.Suspense>
+    );
   }
 
   // Delegate secondary tabs to AdminSecondaryModules
@@ -2792,7 +2801,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                         <td className="py-2.5 px-4">
                           {sub?.name} <span className="font-mono text-slate-400">({sub?.code})</span>
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-slate-500">{ta.scheduleSlot}</td>
+                        <td className="py-2.5 px-4 font-mono text-slate-500">{assignmentTime(state, ta)}</td>
                       </tr>
                     );
                   })}
@@ -2810,7 +2819,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     classId: assignClassId,
                     sectionId: assignSectionId,
                     subjectId: assignSubjectId,
-                    scheduleSlot: assignSlot,
                   },
                   'Faculty Assignment Saved'
                 );

@@ -1,4 +1,4 @@
-import { csvCell, portalFetch } from '../utils/portalClient.ts';
+import { csvCell, endPortalSession, portalFetch } from '../utils/portalClient.ts';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { ERPDatabaseState, Role, User } from '../types/erp.ts';
 import { createEmptyERPState } from '../data/emptyState.ts';
@@ -27,6 +27,7 @@ interface ERPContextValue {
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; demoResetToken?: string; error?: string }>;
   confirmPasswordReset: (email: string, resetToken: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  refreshSchedule: () => Promise<void>;
   mutate: (action: string, payload: Record<string, any>, successTitle?: string) => Promise<{ ok: boolean; error?: string; demoLink?: string; approved?: boolean }>;
   exportCSV: (filename: string, headers: string[], rows: (string | number)[][]) => void;
   clearSessionExpired: () => void;
@@ -139,10 +140,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (data.user?.role !== requestedRole) {
         if (data.token) {
           try {
-            const logoutResponse = await portalFetch('/api/auth/logout', {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${data.token}` },
-            });
+            const logoutResponse = await endPortalSession(data.token);
             if (!logoutResponse.ok) {
               console.error('Could not close the session after a portal mismatch.');
             }
@@ -172,10 +170,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let closed = true;
     if (token) {
       try {
-        const result = await portalFetch('/api/auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const result = await endPortalSession(token);
         closed = result.ok || result.status === 401;
       } catch {
         closed = false;
@@ -245,6 +240,29 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Network error updating password.' };
     }
   };
+
+  // Refresh a published timetable only on student/teacher reading screens.
+  // A response from before a mutation, logout or account switch must not replace new data.
+  const refreshSchedule = useCallback(async () => {
+    if (!token || pendingSave.current) return;
+    try {
+      const response = await portalFetch('/api/auth/me', {headers:{Authorization: 'Bearer '+token}});
+      if (sessionStorage.getItem(TOKEN_STORAGE_KEY) !== token) return;
+      if (response.status === 401 || response.status === 403) {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        setCurrentUser(null);
+        setState(createEmptyERPState());
+        setToken(null);
+        setSessionExpired(true);
+        return;
+      }
+      if (!response.ok) return;
+      const data = await response.json();
+      if (sessionStorage.getItem(TOKEN_STORAGE_KEY)!==token || pendingSave.current ||
+          data.user?.id!==currentUser?.id || !Array.isArray(data.state?.users)) return;
+      setState(previous => previous===state ? data.state : previous);
+    } catch { /* Retain the last authenticated timetable during a temporary outage. */ }
+  }, [token,currentUser?.id,state]);
 
   const mutate = async (action: string, payload: Record<string, any>, successTitle = 'Changes Saved') => {
     if (!token) return { ok: false, error: 'Session expired. Please sign in again.' };
@@ -355,6 +373,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         confirmPasswordReset,
         changePassword,
         mutate,
+        refreshSchedule,
         exportCSV,
         clearSessionExpired,
       }}

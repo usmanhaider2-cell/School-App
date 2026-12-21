@@ -407,6 +407,7 @@ export interface AuditLogEntry {
 }
 
 export interface ERPDatabaseState {
+  timetables?: import("../utils/timetable.ts").Programme[] | null;
   schoolSettings: SchoolSettings;
   academicYears: AcademicYear[];
   academicTerms: AcademicTerm[];

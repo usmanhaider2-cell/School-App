@@ -140,9 +140,11 @@ async function readTables(client: Pick<DatabaseClient, 'query'>, viewer?: Viewer
           : table === 'announcement_reads'
             ? ' ORDER BY announcement_id, user_id'
             : '';
-    const columns = viewer
+    let columns = viewer
       ? TABLE_COLUMNS[table].map(name => `"${name}"`).join(', ')
       : '*, xmin::text AS __revision';
+    // to_jsonb also works while an existing database awaits the additive migration.
+    if (viewer && table === 'schools') columns += ", to_jsonb(schools)->'weekly_plans' AS weekly_plans";
     const where = viewer ? ' WHERE ' + portalFilter(table, viewer.role) : '';
     return `SELECT '${table}' AS source_table, COALESCE(json_agg(items), '[]'::json) AS records
             FROM (SELECT ${columns} FROM public."${table}"${where}${ordering}) AS items`;
@@ -178,7 +180,9 @@ function oneRow(
 
 function assembleStorage(tables: Map<TableName, Record<string, unknown>[]>): PersistedStorage {
   const schoolSettings = oneRow(tables, 'schools');
+  const plans = tables.get('schools')?.[0]?.weekly_plans;
   const erp = {
+    ...(Array.isArray(plans) ? { timetables: plans } : {}),
     schoolSettings,
     academicYears: rowsFor<AcademicYear>(tables, 'academic_years'),
     academicTerms: rowsFor<AcademicTerm>(tables, 'academic_terms'),
@@ -315,7 +319,9 @@ export class CalendarConflict extends Error {}
 async function calendarSnapshot(client: DatabaseClient) {
   const result = await client.query(`
     SELECT jsonb_build_array(
-      (SELECT current_academic_year_id FROM public.schools),
+      (SELECT jsonb_build_array(current_academic_year_id, xmin::text) FROM public.schools),
+      (SELECT jsonb_agg(jsonb_build_array(id,teacher_id) ORDER BY id) FROM public.teacher_assignments),
+      (SELECT jsonb_agg(id ORDER BY id) FROM public.users WHERE role='Teacher' AND status='Active'),
       (SELECT jsonb_agg(y ORDER BY id) FROM public.academic_years y),
       (SELECT jsonb_agg(t ORDER BY id) FROM public.academic_terms t),
       (SELECT jsonb_agg(jsonb_build_array(id, academic_year_id) ORDER BY id) FROM public.classes),
@@ -376,7 +382,13 @@ function key(table: TableName, row: Row) {
 
 function relationalRows(source: string, now: Date) {
   const digest = crypto.createHash('sha256').update(source).digest('hex');
-  const plan = createMigrationPlan(JSON.parse(source), digest, now);
+  // The legacy JSON importer has a closed field list. Keep the new optional
+  // school column separate while retaining the existing xmin-checked transaction.
+  const data = JSON.parse(source);
+  const plans = data.erp.timetables;
+  delete data.erp.timetables;
+  const plan = createMigrationPlan(data, digest, now);
+  if (plans?.length) plan.rows.schools[0].weekly_plans = plans;
   // The import script temporarily clears this FK. Live transactions have
   // deferred constraints and write the parent before payments and mappings.
   const links = new Map(plan.paymentHandoverLinks.map(link => [link.paymentId, link.handoverId]));
@@ -407,7 +419,9 @@ function changes(source: string, original?: Baseline) {
         continue;
       }
       old.delete(id);
-      const columns = TABLE_COLUMNS[table].filter(column => previous[column] !== row[column]);
+      const columns: string[] = TABLE_COLUMNS[table].filter(column => previous[column] !== row[column]);
+      if (table === 'schools' && row.weekly_plans &&
+          JSON.stringify(previous.weekly_plans) !== JSON.stringify(row.weekly_plans)) columns.push('weekly_plans');
       if (!columns.length) continue;
       const group = columns.join(',');
       if (!updates.has(group)) updates.set(group, { table, kind: 'update', columns, rows: [] });
@@ -422,7 +436,14 @@ function changes(source: string, original?: Baseline) {
       batches.push({ table, kind: 'delete', columns: [], rows: [...old.values()] });
     }
     batches.push(...updates.values());
-    if (inserts.length) batches.push({ table, kind: 'insert', columns: [...TABLE_COLUMNS[table]], rows: inserts });
+    if (inserts.length) {
+      const columns: string[] = [...TABLE_COLUMNS[table]];
+      if (table === 'schools' && inserts[0].weekly_plans) {
+        columns.push('weekly_plans');
+        inserts[0].weekly_plans = JSON.stringify(inserts[0].weekly_plans);
+      }
+      batches.push({ table, kind: 'insert', columns, rows: inserts });
+    }
   }
   return batches;
 }
@@ -513,7 +534,7 @@ export async function persistPostgresStorage(
       await client.query('DELETE FROM public.sessions WHERE user_id = $1', [reset.userId]);
     }
     const calendarChanged = batches.some(batch =>
-      ['schools','academic_years','academic_terms','classes','assessments'].includes(batch.table));
+      ['schools','academic_years','academic_terms','classes','assessments','teacher_assignments','users'].includes(batch.table));
     const calendar = !original || calendarChanged ? await calendarSnapshot(client) : original.calendar;
     await client.query('COMMIT');
     baselines.set(storage.erp, { source, versions, calendar });

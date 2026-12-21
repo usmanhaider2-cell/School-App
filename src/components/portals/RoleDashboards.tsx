@@ -1,3 +1,6 @@
+import { programme, lessonsOn, legacyToday } from '../../utils/timetable.ts';
+import { TodaySchedule, usePakistanTime } from './TodaySchedule.tsx';
+import { assignmentTime } from '../../utils/timetable.ts';
 import React from 'react';
 import {
   Award,
@@ -214,14 +217,10 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
   const myAssessments = state.assessments.filter(
     (assessment) => sectionIds.has(assessment.sectionId) || assessment.createdBy === currentUser?.id
   );
-  const today = getPakistanDate();
-  const weekday = new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    timeZone: 'Asia/Karachi',
-  }).format(new Date(today));
-  const todaysClasses = assignments.filter((assignment) =>
-    assignment.scheduleSlot.startsWith(weekday)
-  );
+  const {today} = usePakistanTime();
+  const plan = programme(state);
+  const todaysClasses = assignments.filter(a=>legacyToday(a.scheduleSlot,today));
+  const todayCount = plan?.published ? lessonsOn(plan,today).filter(l=>l.teacherId===currentUser?.id).length : todaysClasses.length;
   const todaysAssignments = myAssessments
     .filter((assessment) => assessment.type === 'Assignment')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -253,7 +252,7 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Assigned Classes" value={assignedClasses.size} detail={`${sections.length} sections`} icon={BookOpen} />
         <MetricCard label="Total Students" value={students.length} detail="Across your assigned sections" icon={Users} />
-        <MetricCard label="Today’s Classes" value={todaysClasses.length} detail={todaysClasses.length ? 'Scheduled for today' : 'No classes on today’s timetable'} icon={CalendarCheck} />
+        <MetricCard label="Today’s Classes" value={todayCount} detail={todayCount ? 'Scheduled for today' : 'No classes on today’s timetable'} icon={CalendarCheck} />
         <MetricCard label="Pending Assignments" value={pendingAssignments.length} detail="Awaiting marks" icon={ClipboardList} />
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -271,7 +270,7 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
                       <p className="font-semibold text-slate-900 dark:text-white">{className} · {sectionName}</p>
                       <p className="mt-0.5 text-slate-500">{subject}</p>
                     </div>
-                    <span className="shrink-0 text-right text-[11px] text-slate-500">{assignment.scheduleSlot}</span>
+                    <span className="shrink-0 text-right text-[11px] text-slate-500">{assignmentTime(state, assignment)}</span>
                   </div>
                 );
               })}
@@ -286,8 +285,8 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
             </div>
           ) : <EmptyState>No classes have been assigned to this account.</EmptyState>}
         </section>
-        <section className={panelClass}>
-          <SectionHeading title="Today’s Schedule" />
+        {plan?.published ? <TodaySchedule open={()=>setActiveTab('timetable')}/> : <section className={panelClass}>
+          <SectionHeading title="Today’s Schedule"  />
           {todaysClasses.length ? (
             <div className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
               {todaysClasses.map((assignment) => (
@@ -295,12 +294,12 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
                   <span className="font-semibold text-slate-900 dark:text-white">
                     {state.classes.find((item) => item.id === assignment.classId)?.name} · {state.subjects.find((item) => item.id === assignment.subjectId)?.name}
                   </span>
-                  <span className="shrink-0 text-slate-500">{assignment.scheduleSlot}</span>
+                  <span className="shrink-0 text-slate-500">{assignmentTime(state, assignment)}</span>
                 </div>
               ))}
             </div>
           ) : <EmptyState>No classes are scheduled for today.</EmptyState>}
-        </section>
+        </section>}
         <section className={panelClass}>
           <SectionHeading title="Recent Assignments" onViewAll={() => setActiveTab('assessments')} />
           {todaysAssignments.length ? (
@@ -385,6 +384,7 @@ export const StudentDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
         schoolName={state.schoolSettings.name}
         subtitle={`${classInfo?.name || 'Class not assigned'} · ${section?.name || 'Section not assigned'}`}
       />
+      {profile && <TodaySchedule open={()=>setActiveTab('timetable')}/>}
       {!profile && currentUser?.emailVerifiedAt && (
         <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
           <h2 className="font-semibold">Email verified. Enrollment pending.</h2>

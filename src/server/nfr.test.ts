@@ -5,7 +5,7 @@ import { RequestBudget, validJSON } from './httpSafety.ts';
 import { money, settingsUpdate, validateMutation } from './formValidation.ts';
 import { portalFilter } from './portalRead.ts';
 import { createEmptyERPState } from '../data/emptyState.ts';
-import { csvCell } from '../utils/portalClient.ts';
+import { csvCell, endPortalSession } from '../utils/portalClient.ts';
 import { indexChallans } from '../utils/financeIndex.ts';
 import { calculateChallanSummary, type FeeChallan, type PaymentRecord, type FineRecord } from '../types/erp.ts';
 
@@ -67,6 +67,22 @@ test('indexed finance totals retain pending, rejected, waived and cancelled rule
   const fines = ['Waived','Unpaid'].map(status => ({challanId:'b',amount:10,status} as FineRecord));
   const index = indexChallans({feeChallans, payments, fines}, '2026-01-02');
   for (const c of feeChallans) assert.deepEqual(index.get(c.id), calculateChallanSummary(c, payments, fines, '2026-01-02'));
+});
+
+test('logout sends the bearer token and an empty JSON object through the portal client', async (t) => {
+  const send = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/auth/logout');
+    assert.equal(init.method, 'POST');
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('Authorization'), 'Bearer test-session');
+    assert.equal(headers.get('Content-Type'), 'application/json');
+    assert.deepEqual(JSON.parse(String(init.body)), {});
+    assert.equal(init.redirect, 'error');
+    return new Response(null, { status: 503 });
+  });
+  const response = await endPortalSession('test-session');
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(response.status, 503);
 });
 
 test('CSV escapes separators and text formulas while retaining numeric values', () => {

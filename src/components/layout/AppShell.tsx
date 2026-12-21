@@ -34,6 +34,8 @@ import {
   isFullAccessAdmin,
 } from '../../utils/adminPermissions.ts';
 
+const Timetable = React.lazy(() => import('../portals/Timetable.tsx'));
+
 type SearchResult = { label: string; sub: string; tab: string; studentId?: string };
 
 function isAdminTabAllowed(
@@ -41,6 +43,7 @@ function isAdminTabAllowed(
   user: User | null
 ): boolean {
   if (user?.role !== 'Admin') return true;
+  if (tab === 'timetable') return canAccessAdminModule(user,'academics');
   if (tab === 'create-student') {
     return canAccessAdminModule(user, 'users', 'manage') &&
       canAccessAdminModule(user, 'student-profiles', 'manage');
@@ -65,10 +68,12 @@ export const AppShell: React.FC = () => {
     darkMode,
     toggleDarkMode,
     isMutating,
+    refreshSchedule,
     toasts,
     removeToast,
   } = useERP();
 
+  const [attendanceSection, setAttendanceSection] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -107,6 +112,7 @@ export const AppShell: React.FC = () => {
         .filter((item) => item.id !== 'fee-collection' || state.schoolSettings.teacherFeeCollectionEnabled)
         .filter((item) =>
           currentUser?.role !== 'Admin' ||
+          (item.id === 'timetable' && canAccessAdminModule(currentUser,'academics')) ||
           (['documents', 'finance'].includes(item.id) && isFullAccessAdmin(currentUser)) ||
           ADMIN_ACCESS_MODULES.some(({ id }) => id === item.id && canAccessAdminModule(currentUser, id))
         ),
@@ -116,6 +122,17 @@ export const AppShell: React.FC = () => {
   const safeActiveTab = currentUser?.role === 'Admin' && !isAdminTabAllowed(activeTab, currentUser)
     ? navItems[0]?.id || ''
     : activeTab;
+  useEffect(()=>{ if(safeActiveTab!=='attendance') setAttendanceSection(''); },[safeActiveTab]);
+  const scheduleReader = React.useRef(refreshSchedule);
+  scheduleReader.current = refreshSchedule;
+  useEffect(()=>{
+    if (!currentUser || currentUser.role==='Admin' || !['overview','timetable'].includes(safeActiveTab)) return;
+    const sync = () => { if (!document.hidden) void scheduleReader.current(); };
+    if (safeActiveTab==='timetable') sync();
+    const timer = window.setInterval(sync,60000);
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',sync);};
+  },[currentUser?.id,currentUser?.role,safeActiveTab]);
   const activeAdminModule = ADMIN_ACCESS_MODULES.find(({ id }) => id === safeActiveTab);
   const activeAdminTabIsReadOnly = Boolean(
     currentUser?.role === 'Admin' &&
@@ -589,6 +606,11 @@ export const AppShell: React.FC = () => {
                   <h1 className="ui-page-title">{activeNavObj?.label}</h1>
                 </div>
               )}
+              {safeActiveTab === 'timetable' && (
+                <React.Suspense fallback={<p>Loading timetable…</p>}>
+                  <Timetable attendance={section=>{ setAttendanceSection(section); setActiveTab('attendance'); }}/>
+                </React.Suspense>
+              )}
               {safeActiveTab === 'overview' && currentUser?.role === 'Admin' && (
                 <AdminDashboard setActiveTab={setActiveTab} />
               )}
@@ -616,7 +638,7 @@ export const AppShell: React.FC = () => {
                   </div>
                 </>
               )}
-              {safeActiveTab !== 'overview' && currentUser?.role === 'Admin' && (
+              {safeActiveTab !== 'overview' && safeActiveTab !== 'timetable' && currentUser?.role === 'Admin' && (
                 <>
                   {activeAdminTabIsReadOnly && (
                     <p role="status" className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
@@ -639,10 +661,10 @@ export const AppShell: React.FC = () => {
                   </div>
                 </>
               )}
-              {safeActiveTab !== 'overview' && currentUser?.role === 'Teacher' && (
-                <TeacherPortal activeTab={safeActiveTab} setActiveTab={setActiveTab} />
+              {safeActiveTab !== 'overview' && safeActiveTab !== 'timetable' && currentUser?.role === 'Teacher' && (
+                <TeacherPortal initialSection={attendanceSection} activeTab={safeActiveTab} setActiveTab={setActiveTab} />
               )}
-              {safeActiveTab !== 'overview' && currentUser?.role === 'Student' && (
+              {safeActiveTab !== 'overview' && safeActiveTab !== 'timetable' && currentUser?.role === 'Student' && (
                 <StudentPortal activeTab={safeActiveTab} setActiveTab={setActiveTab} />
               )}
               {currentUser?.role === 'Admin' && !safeActiveTab && (
@@ -733,7 +755,7 @@ export const AppShell: React.FC = () => {
       <div className={`fixed right-4 z-50 space-y-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none no-print ${
         safeActiveTab === 'academics' ? 'top-4' : 'bottom-4'
       }`}>
-        {toasts.map((t) => (
+        {(safeActiveTab === 'timetable' ? toasts.slice(-1) : toasts).map((t) => (
           <div
             key={t.id}
             role={t.type === 'error' ? 'alert' : 'status'}
