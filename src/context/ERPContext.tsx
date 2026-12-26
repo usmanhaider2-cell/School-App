@@ -1,3 +1,4 @@
+import { reconcile, watchPortal } from '../utils/liveSync.ts';
 import { csvCell, endPortalSession, portalFetch } from '../utils/portalClient.ts';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { ERPDatabaseState, Role, User } from '../types/erp.ts';
@@ -27,7 +28,6 @@ interface ERPContextValue {
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; demoResetToken?: string; error?: string }>;
   confirmPasswordReset: (email: string, resetToken: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
-  refreshSchedule: () => Promise<void>;
   mutate: (action: string, payload: Record<string, any>, successTitle?: string) => Promise<{ ok: boolean; error?: string; demoLink?: string; approved?: boolean }>;
   exportCSV: (filename: string, headers: string[], rows: (string | number)[][]) => void;
   clearSessionExpired: () => void;
@@ -243,26 +243,40 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Refresh a published timetable only on student/teacher reading screens.
   // A response from before a mutation, logout or account switch must not replace new data.
-  const refreshSchedule = useCallback(async () => {
-    if (!token || pendingSave.current) return;
-    try {
-      const response = await portalFetch('/api/auth/me', {headers:{Authorization: 'Bearer '+token}});
-      if (sessionStorage.getItem(TOKEN_STORAGE_KEY) !== token) return;
+  const saveVersion = React.useRef(0);
+  useEffect(() => {
+    if (!token || !currentUser) return;
+    const active = () => sessionStorage.getItem(TOKEN_STORAGE_KEY) === token;
+    const expire = () => {
+      if (!active()) return;
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      setCurrentUser(null);
+      setState(createEmptyERPState());
+      setToken(null);
+      setSessionExpired(true);
+    };
+    return watchPortal(token, async signal => {
+      if (!active() || pendingSave.current) return false;
+      const version = saveVersion.current;
+      const response = await fetch('/api/auth/me?sync=1', {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
+        cache: 'no-store', redirect: 'error', headers: { Authorization: 'Bearer ' + token },
+      });
+      if (signal.aborted || !active()) return true;
       if (response.status === 401 || response.status === 403) {
-        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-        setCurrentUser(null);
-        setState(createEmptyERPState());
-        setToken(null);
-        setSessionExpired(true);
-        return;
+        expire();
+        return true;
       }
-      if (!response.ok) return;
+      if (!response.ok) return false;
       const data = await response.json();
-      if (sessionStorage.getItem(TOKEN_STORAGE_KEY)!==token || pendingSave.current ||
-          data.user?.id!==currentUser?.id || !Array.isArray(data.state?.users)) return;
-      setState(previous => previous===state ? data.state : previous);
-    } catch { /* Retain the last authenticated timetable during a temporary outage. */ }
-  }, [token,currentUser?.id,state]);
+      if (signal.aborted || !active()) return true;
+      if (pendingSave.current || version !== saveVersion.current ||
+          data.user?.id !== currentUser.id || !Array.isArray(data.state?.users)) return false;
+      setState(previous => reconcile(previous, data.state));
+      setCurrentUser(previous => previous && reconcile(previous, data.user));
+      return true;
+    }, expire);
+  }, [token, currentUser?.id]);
 
   const mutate = async (action: string, payload: Record<string, any>, successTitle = 'Changes Saved') => {
     if (!token) return { ok: false, error: 'Session expired. Please sign in again.' };
@@ -271,6 +285,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addToast('Please wait', message, 'info');
       return { ok: false, error: message };
     }
+    saveVersion.current++;
     pendingSave.current = true;
     setIsMutating(true);
     try {
@@ -373,7 +388,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         confirmPasswordReset,
         changePassword,
         mutate,
-        refreshSchedule,
         exportCSV,
         clearSessionExpired,
       }}

@@ -204,6 +204,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
   const targetSectionIdForMark =
     attSectionFilter === 'ALL' ? state.sections[0]?.id || '' : attSectionFilter;
+  // Live updates to other sections must not clear this in-progress sheet.
+  const sheetSnapshot = React.useRef('');
   useEffect(() => {
     const enrolled = state.studentProfiles.filter(
       (sp) => sp.sectionId === targetSectionIdForMark
@@ -221,6 +223,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
         remarks: existing?.remarks || '',
       };
     });
+    const snapshot = JSON.stringify([targetSectionIdForMark, attDate, nextDraft]);
+    if (sheetSnapshot.current === snapshot) return;
+    sheetSnapshot.current = snapshot;
     setAdminAttDraft(nextDraft);
     setAdminAttSavedBanner(false);
   }, [targetSectionIdForMark, attDate, state.attendanceRecords, state.studentProfiles]);

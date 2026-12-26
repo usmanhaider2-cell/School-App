@@ -67,3 +67,14 @@ if ($LASTEXITCODE -ne 0) { throw "Restore failed" }
 ```
 
 With the target offline, invalidate sessions, outstanding signup links and password recovery codes before allowing users in. Review account changes since the snapshot and rotate affected credentials. Verify RLS, owners, grants, row counts, content checks, marks, attendance and payment balances against the snapshot. Verify all three roles in isolation with outbound mail disabled. Record elapsed recovery time, timestamp of restored data, gaps and the decision maker. Do not replace live data as part of a drill.
+
+## Live portal updates
+
+Users on the same Express service receive automatic updates by default. No database migration, browser database credentials or additional package is required. Restart Express after applying the patch and reload existing tabs once.
+
+* For two laptops running separate School servers against the same database, set `SCHOOL_SHARED_SYNC=1` in each server environment and restart both. The optional monitor reads aggregate PostgreSQL write counters every four seconds while someone is connected. It can trigger extra reads, miss a change or lag behind commits. Session and signup verification tables are excluded. Separate demo servers do not share data.
+* Keep HTTP response streaming enabled for `GET /api/live`. Forward Authorization, disable proxy buffering and compression on that route, and allow more than 35 seconds of idle time. Never put a token in the URL. A pending request in the browser network panel is normal. The fixed bytes indicate a heartbeat or a request to refresh. Timing can reveal activity. No names, record IDs, actions or record data travel in the stream.
+* Each visible client fetches its own authorized snapshot via `/api/auth/me`. Updates are coalesced and reads that race a local save are retried. Reconnection and a 60-second fallback help recover missed changes. Hidden tabs catch up upon return. For closed tabs there is no background delivery. Clients can temporarily display old data during outages.
+* A stream reauthenticates by reconnecting roughly every five minutes. Four simultaneous streams per session and 2,000 per process are upper bounds, not capacity estimates. At scale, test peak fan-out, database pool wait times and proxy connection limits. Most writes refresh all visible sessions. Keep one production writer unless independent writers have been tested for concurrent edits.
+* Live refresh does not merge concurrent edits. Coordinate edits to the same attendance sheet or assessment. For a timetable conflict, copy any unsaved values and reopen the editor before retrying.
+* In isolated demo mode, open separate browser profiles for two admins, a teacher and students in different sections. Save a draft, verify its privacy, publish, check section visibility, disconnect and reconnect one browser and verify logout. Use synthetic records only.

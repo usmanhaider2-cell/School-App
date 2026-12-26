@@ -68,7 +68,6 @@ export const AppShell: React.FC = () => {
     darkMode,
     toggleDarkMode,
     isMutating,
-    refreshSchedule,
     toasts,
     removeToast,
   } = useERP();
@@ -123,16 +122,6 @@ export const AppShell: React.FC = () => {
     ? navItems[0]?.id || ''
     : activeTab;
   useEffect(()=>{ if(safeActiveTab!=='attendance') setAttendanceSection(''); },[safeActiveTab]);
-  const scheduleReader = React.useRef(refreshSchedule);
-  scheduleReader.current = refreshSchedule;
-  useEffect(()=>{
-    if (!currentUser || currentUser.role==='Admin' || !['overview','timetable'].includes(safeActiveTab)) return;
-    const sync = () => { if (!document.hidden) void scheduleReader.current(); };
-    if (safeActiveTab==='timetable') sync();
-    const timer = window.setInterval(sync,60000);
-    document.addEventListener('visibilitychange',sync);
-    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',sync);};
-  },[currentUser?.id,currentUser?.role,safeActiveTab]);
   const activeAdminModule = ADMIN_ACCESS_MODULES.find(({ id }) => id === safeActiveTab);
   const activeAdminTabIsReadOnly = Boolean(
     currentUser?.role === 'Admin' &&

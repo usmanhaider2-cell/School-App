@@ -50,7 +50,11 @@ export default function Timetable({ attendance }: Props) {
   const { year } = activePeriod(state);
   const admin = user.role === 'Admin';
   const manager = canAccessAdminModule(user, 'academics', 'manage');
-  const plan: Programme = programme(state) ?? { yearId: year?.id ?? '', revision: 0, covers: [], drafts: [] };
+  const latest: Programme = programme(state) ?? { yearId: year?.id ?? '', revision: 0, covers: [], drafts: [] };
+  // Keep the revision an editor actually saw. A background refresh must
+  // never silently rebase their save onto another administrator's work.
+  const [editing, pin] = useState<Programme | null>(null);
+  const plan = manager && editing && editing.yearId === year?.id ? editing : latest;
   const live = plan?.published;
   const [tab, setTab] = useState(0);
   const [season, chooseSeason] = useState<Season>(live?.season ?? 'Regular');
@@ -60,6 +64,10 @@ export default function Timetable({ attendance }: Props) {
   const [teacher, selectTeacher] = useState('');
   const [chosenDate, pickDate] = useState('');
   const date = chosenDate || today;
+  React.useEffect(() => {
+    if (manager && [1, 2, 4].includes(tab) && !editing) pin(latest);
+    if (!manager && editing) pin(null);
+  }, [manager, tab, editing, latest]);
   const [target, edit] = useState<Target | null>(null);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -89,6 +97,7 @@ export default function Timetable({ attendance }: Props) {
     return true;
   };
   const reset = () => {
+    pin(null);
     edit(null);
     setConfirm(false);
     setError('');
@@ -185,6 +194,7 @@ export default function Timetable({ attendance }: Props) {
                       }
                       onClick={() => {
                         reset();
+                        pin(plan);
                         edit({ day: d.day, slot, sectionId });
                       }}
                     >
@@ -253,6 +263,11 @@ export default function Timetable({ attendance }: Props) {
             </div>
           )}
         </div>
+        {manager && plan.revision !== latest.revision && (
+          <div className="tt-note" role="alert">
+            Timetable changed in another session. Close this editor and reopen it to load the latest version.
+          </div>
+        )}
         {admin && (
           <div className="tt-row">
             {tabs.map(
@@ -330,7 +345,7 @@ export default function Timetable({ attendance }: Props) {
                 <button
                   className="tt-primary"
                   disabled={!stored || isMutating || issues.length > 0}
-                  onClick={() => setConfirm(true)}
+                  onClick={() => { pin(plan); setConfirm(true); }}
                 >
                   Publish timetable
                 </button>
@@ -353,7 +368,7 @@ export default function Timetable({ attendance }: Props) {
             </p>
             {!week.lessons.length && <strong>This will clear all published lessons.</strong>}
             <div className="tt-row mt-3">
-              <button onClick={() => setConfirm(false)}>Go back</button>
+              <button onClick={reset}>Go back</button>
               <button
                 className="tt-primary"
                 disabled={isMutating}

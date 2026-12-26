@@ -94,8 +94,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   const activeAssessment =
     myAssessments.find((a) => a.id === selectedAssessmentId) || myAssessments[0];
 
+  // Live updates to other sections must not clear this in-progress sheet.
+  const sheetSnapshot = React.useRef('');
   useEffect(() => {
-    if (!activeAssessment) return;
+    if (!activeAssessment) { sheetSnapshot.current = ''; return; }
     const students = state.studentProfiles.filter(
       (sp) =>
         sp.classId === activeAssessment.classId && sp.sectionId === activeAssessment.sectionId
@@ -114,8 +116,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         remarksVisibleToStudent: existing ? existing.remarksVisibleToStudent : true,
       };
     });
+    const snapshot = JSON.stringify([activeAssessment.id, nextMarks]);
+    if (sheetSnapshot.current === snapshot) return;
+    sheetSnapshot.current = snapshot;
     setMarksSheet(nextMarks);
-  }, [activeAssessment?.id, state.studentMarks]);
+  }, [activeAssessment?.id, state.studentMarks, state.studentProfiles]);
 
   // Student Evaluation State
   const [evalStudentId, setEvalStudentId] = useState(

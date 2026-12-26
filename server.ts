@@ -1,3 +1,4 @@
+import { LiveSync } from './src/server/liveSync.ts';
 import { changeTimetable, visibleTimetables, TimetableError } from './src/server/timetable.ts';
 import { programme } from './src/utils/timetable.ts';
 import { challanInstructions } from './src/utils/challanInstructions.ts';
@@ -690,6 +691,12 @@ async function startServer() {
       next();
     });
   }
+  const live = new LiveSync(!DEMO_MODE && process.env.SCHOOL_SHARED_SYNC === '1' ? getDatabasePool : undefined);
+  app.get('/api/live', checkSession, (req: AuthedRequest, res) => {
+    if (draining || req.method !== 'GET') return unavailable(res);
+    live.subscribe(res, tokenDigest(req.sessionToken!), res.locals.session.userId, res.locals.session.expiresAt);
+  });
+
   app.use('/api', express.json({ limit: '5mb' }), guardBody, (req, res, next) => {
     const start = Date.now();
     res.once('finish', () => {
@@ -821,6 +828,7 @@ async function startServer() {
   app.post('/api/auth/logout', checkSession, async (req: AuthedRequest, res) => {
     try {
       await deleteSession(req.sessionToken!);
+      live.close(tokenDigest(req.sessionToken!));
       return res.json({ success: true });
     } catch {
       return unavailable(res);
@@ -980,6 +988,7 @@ async function startServer() {
       return res.status(503).json({ error: 'We could not save your account. Please try again.' });
     }
     Object.assign(currentStorage(), { erp, credentials, signupLinks });
+    live.changed();
     return res.status(201).json({ identifier: user.username });
   });
 
@@ -999,6 +1008,8 @@ async function startServer() {
       addAuditLog(user, 'Completed Password Reset', 'Security', user.email, 'Password reset by email. Sessions revoked.');
       if (DEMO_MODE) await revokeSessionsForUser(user.id);
       else await persistPostgresStorage(getDatabasePool(), currentStorage(), currentStorage().erp, { userId: user.id, email });
+      live.revoke(user.id);
+      live.changed();
       return res.json({ success: true, message: 'Password has been reset. You may now sign in.' });
     } catch {
       return res.status(503).json({ error: 'Could not save your password. Please try again or request a new code.' });
@@ -1022,6 +1033,8 @@ async function startServer() {
     addAuditLog(user, 'Changed Account Password', 'Security', user.email, 'Authenticated password update completed.');
     try {
       await saveDatabase(user.id, req.sessionToken);
+      live.revoke(user.id, tokenDigest(req.sessionToken!));
+      live.changed();
     } catch {
       return res.status(503).json({ error: 'The school database is temporarily unavailable.' });
     }
@@ -1568,6 +1581,7 @@ async function startServer() {
             return res.status(409).json({ error: 'This section already exists. Refresh to see it.' });
           }
           erp.sections.push(section);
+          live.changed();
           return sendPortal(req, res, { success: true, state: getScopedStateForUser(actor) });
 
         }
@@ -2634,6 +2648,8 @@ async function startServer() {
       }
 
       await saveDatabase(revokeUserId);
+      if (revokeUserId) live.revoke(revokeUserId);
+      live.changed(action === 'MARK_NOTIFICATIONS_READ' ? actor.id : undefined);
       return sendPortal(req, res, {
         success: true,
         state: getScopedStateForUser(actor),
@@ -2687,6 +2703,7 @@ async function startServer() {
   });
   const shutdown = () => {
     draining = true;
+    live.close();
     server.close(() => {
       void closeDatabasePool();
     });
