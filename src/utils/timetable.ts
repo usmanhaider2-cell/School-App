@@ -17,7 +17,24 @@ export interface SchoolDay {
   close: string;
   periods: Period[];
 }
+export interface TeachingTarget {
+  assignmentId: string;
+  teacherId: string;
+  count: number;
+  room: string;
+}
+export interface Unavailable {
+  teacherId: string;
+  day: number;
+  start: string;
+  end: string;
+}
+export interface Planning {
+  targets: TeachingTarget[];
+  blocks: Unavailable[];
+}
 export interface Lesson {
+  locked?: boolean;
   day: number;
   slot: number;
   assignmentId: string;
@@ -29,6 +46,7 @@ export interface Lesson {
   room: string;
 }
 export interface Week {
+  planning?: Planning;
   season: Season;
   days: SchoolDay[];
   lessons: Lesson[];

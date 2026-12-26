@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, CalendarDays, Clock3, Users, ArrowLeftRight } from 'lucide-react';
+import { Printer, CalendarDays, Clock3, Users, ArrowLeftRight, WandSparkles } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import { canAccessAdminModule } from '../../utils/adminPermissions.ts';
 import { activePeriod } from '../../utils/academicCalendar.ts';
@@ -28,6 +28,8 @@ import {
 } from '../../utils/timetable.ts';
 import { SchoolLogo } from '../ui/SchoolLogo.tsx';
 import { TodaySchedule, usePakistanTime } from './TodaySchedule.tsx';
+import { currentCourses, targetErrors, unavailable } from '../../utils/planning.ts';
+import { TimetableGenerator } from './TimetableGenerator.tsx';
 import './timetable.css';
 
 type Save = (changes: Record<string, unknown>, title: string) => Promise<boolean>;
@@ -38,6 +40,7 @@ const tabs = [
   ['School timings', Clock3],
   ['Substitutes', ArrowLeftRight],
   ['Workload', Users],
+  ['Generator', WandSparkles],
 ] as const;
 
 export default function Timetable({ attendance }: Props) {
@@ -78,6 +81,13 @@ export default function Timetable({ attendance }: Props) {
       : view === 'Teacher'
         ? teachers.find((u) => u.id === teacherId)?.fullName
         : 'School master timetable';
+  const dirty = React.useRef(false);
+  const canLeave = () => {
+    if (!dirty.current) return true;
+    if (!window.confirm('Discard the unsaved generator settings or preview?')) return false;
+    dirty.current = false;
+    return true;
+  };
   const reset = () => {
     edit(null);
     setConfirm(false);
@@ -105,6 +115,8 @@ export default function Timetable({ attendance }: Props) {
       </p>
     );
   if (!week) return <p className="ui-panel p-5">No timetable has been published for {year.name} yet.</p>;
+  const issues =
+    manager && draft && week.planning?.targets.length ? targetErrors(week, currentCourses(state)) : [];
   const weeksLessons = draft
     ? week.lessons
     : week.days.flatMap((d) => lessonsOn(plan, weekDate(date, d.day)));
@@ -148,6 +160,7 @@ export default function Timetable({ attendance }: Props) {
                     (lessons.length
                       ? lessons.map((l) => (
                           <div key={l.sectionId}>
+                            {draft && l.locked && <b>Locked</b>}
                             <strong>{l.subject}</strong>
                             {view !== 'Class' && <span>{l.group}</span>}
                             {view !== 'Teacher' && <span>{l.teacher}</span>}
@@ -217,6 +230,7 @@ export default function Timetable({ attendance }: Props) {
               <button
                 aria-pressed={draft}
                 onClick={() => {
+                  if (!canLeave()) return;
                   reset();
                   setDraft(true);
                   setTab(0);
@@ -228,6 +242,7 @@ export default function Timetable({ attendance }: Props) {
                 disabled={!live}
                 aria-pressed={!draft}
                 onClick={() => {
+                  if (!canLeave()) return;
                   reset();
                   setDraft(false);
                   setTab(0);
@@ -242,15 +257,16 @@ export default function Timetable({ attendance }: Props) {
           <div className="tt-row">
             {tabs.map(
               ([label, Icon], i) =>
-                (i !== 1 || manager) &&
+                ((i !== 1 && i !== 4) || manager) &&
                 (i !== 2 || !!live) && (
                   <button
                     key={label}
                     aria-pressed={tab === i}
                     onClick={() => {
+                      if (i === tab || !canLeave()) return;
                       reset();
                       setTab(i);
-                      if (i === 1) setDraft(true);
+                      if (i === 1 || i === 4) setDraft(true);
                       if (i === 2) setDraft(false);
                     }}
                   >
@@ -268,6 +284,7 @@ export default function Timetable({ attendance }: Props) {
               <select
                 value={season}
                 onChange={(e) => {
+                  if (!canLeave()) return;
                   reset();
                   chooseSeason(e.target.value as Season);
                 }}
@@ -281,7 +298,7 @@ export default function Timetable({ attendance }: Props) {
               {stored ? week.lessons.length + ' lessons saved' : 'Editable starting hours · not saved'}
               <small>Only academic managers can see drafts.</small>
             </div>
-            {tab !== 1 && (
+            {tab !== 1 && tab !== 4 && (
               <>
                 {stored && (
                   <button
@@ -289,10 +306,12 @@ export default function Timetable({ attendance }: Props) {
                     onClick={() => {
                       if (
                         window.confirm(
-                          'Clear lessons in this ' + season + ' draft? Published lessons will stay unchanged.'
+                          'Clear unlocked lessons in this ' +
+                            season +
+                            ' draft? Published lessons will stay unchanged.'
                         )
                       )
-                        saveDraft({ ...week, lessons: [] });
+                        saveDraft({ ...week, lessons: week.lessons.filter((l) => l.locked) });
                     }}
                   >
                     Clear draft lessons
@@ -310,13 +329,19 @@ export default function Timetable({ attendance }: Props) {
                 )}
                 <button
                   className="tt-primary"
-                  disabled={!stored || isMutating}
+                  disabled={!stored || isMutating || issues.length > 0}
                   onClick={() => setConfirm(true)}
                 >
                   Publish timetable
                 </button>
               </>
             )}
+          </div>
+        )}
+        {issues.length > 0 && tab !== 4 && (
+          <div className="tt-note" role="status">
+            {issues[0]} {issues.length > 1 && 'Plus ' + (issues.length - 1) + ' more. '}
+            Adjust the lessons or the targets in Generator before publishing.
           </div>
         )}
         {confirm && (
@@ -447,7 +472,39 @@ export default function Timetable({ attendance }: Props) {
           )}
         </div>
       )}
-      {target && <LessonEditor target={target} week={week} close={reset} save={saveDraft} error={error} />}
+      {tab === 4 && manager && draft && (
+        <TimetableGenerator
+          key={year.id + '-' + season + '-' + plan.revision}
+          week={week}
+          plan={plan}
+          dirty={dirty}
+          save={async (next, generated) => {
+            const ok = await save(
+              { operation: generated ? 'generate' : 'draft', week: next },
+              generated ? 'Generated draft saved' : 'Planning rules saved'
+            );
+            if (ok) {
+              dirty.current = false;
+              if (generated) {
+                setView('Class');
+                selectSection(next.lessons[0]?.sectionId || '');
+                setTab(0);
+              }
+            }
+            return ok;
+          }}
+        />
+      )}
+      {target && (
+        <LessonEditor
+          unlock={() => save({ operation: 'unlock', season, ...target }, 'Lesson unlocked')}
+          target={target}
+          week={week}
+          close={reset}
+          save={saveDraft}
+          error={error}
+        />
+      )}
       {tab === 1 && <Timings key={season + '-' + (plan?.revision ?? 0)} week={week} save={saveDraft} />}
       {tab === 2 && <Substitutes key={plan.revision} plan={plan} save={save} />}
       {tab === 3 && (
@@ -500,12 +557,14 @@ export default function Timetable({ attendance }: Props) {
 }
 
 function LessonEditor({
+  unlock,
   target,
   week,
   close,
   save,
   error,
 }: {
+  unlock: () => Promise<boolean>;
   target: Target;
   week: Week;
   close: () => void;
@@ -517,10 +576,10 @@ function LessonEditor({
   const before = week.lessons.find((l) => sameCell(l, target));
   const section = state.sections.find((s) => s.id === target.sectionId)!;
   const group = state.classes.find((c) => c.id === section.classId)!;
-  const choices = state.teacherAssignments.filter(
-    (a) =>
-      a.sectionId === section.id && state.users.some((u) => u.id === a.teacherId && u.status === 'Active')
-  );
+  const choices = currentCourses(state)
+    .filter((c) => c.sectionId === section.id)
+    .map((c) => ({ ...c, id: c.assignmentId }));
+  const [locked, setLocked] = useState(false);
   const [choice, setChoice] = useState(before?.assignmentId || choices[0]?.id || '');
   const [room, setRoom] = useState(before?.room || section.room || group.roomNumber || '');
   const others = week.lessons.filter((l) => l !== before);
@@ -537,13 +596,14 @@ function LessonEditor({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (link)
+          if (link && !before?.locked)
             save({
               ...week,
               lessons: [
                 ...others,
                 {
                   ...target,
+                  locked,
                   room,
                   teacherId: link.teacherId,
                   assignmentId: choice,
@@ -561,45 +621,76 @@ function LessonEditor({
         <p>
           {d.periods[target.slot].label} · {interval(d.periods[target.slot])}
         </p>
-        {choices.length ? (
+        {before?.locked ? (
           <>
-            <label>
-              Subject and assigned teacher
-              <select required value={choice} onChange={(e) => setChoice(e.target.value)}>
-                {choices.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {state.subjects.find((x) => x.id === a.subjectId)?.name} ·{' '}
-                    {state.users.find((u) => u.id === a.teacherId)?.fullName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Room
-              <input required maxLength={60} value={room} onChange={(e) => setRoom(e.target.value)} />
-            </label>
+            <p>
+              {before.subject} · {before.teacher} · {before.room}
+            </p>
+            <p>This period is locked. Unlock it before editing or removing the lesson.</p>
+            {error && (
+              <p role="alert" className="tt-error">
+                {error}
+              </p>
+            )}
+            <div className="tt-row">
+              <button type="button" onClick={close}>
+                Cancel
+              </button>
+              <button type="button" disabled={isMutating} onClick={unlock}>
+                Unlock lesson
+              </button>
+            </div>
           </>
         ) : (
-          <p>Assign a subject teacher in Classes &amp; Subjects first.</p>
+          <>
+            {choices.length ? (
+              <>
+                <label>
+                  Subject and assigned teacher
+                  <select required value={choice} onChange={(e) => setChoice(e.target.value)}>
+                    {choices.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.subject} · {a.teacher}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Room
+                  <input required maxLength={60} value={room} onChange={(e) => setRoom(e.target.value)} />
+                </label>
+                <label className="tt-lock">
+                  <input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} />{' '}
+                  Lock this lesson during generation
+                </label>
+              </>
+            ) : (
+              <p>Assign a subject teacher in Classes &amp; Subjects first.</p>
+            )}
+            {error && (
+              <p role="alert" className="tt-error">
+                {error}
+              </p>
+            )}
+            <div className="tt-row">
+              {before && (
+                <button
+                  type="button"
+                  disabled={isMutating}
+                  onClick={() => save({ ...week, lessons: others })}
+                >
+                  Remove lesson
+                </button>
+              )}
+              <button type="button" onClick={close}>
+                Cancel
+              </button>
+              <button className="tt-primary" disabled={isMutating || !link}>
+                Save lesson
+              </button>
+            </div>
+          </>
         )}
-        {error && (
-          <p role="alert" className="tt-error">
-            {error}
-          </p>
-        )}
-        <div className="tt-row">
-          {before && (
-            <button type="button" disabled={isMutating} onClick={() => save({ ...week, lessons: others })}>
-              Remove lesson
-            </button>
-          )}
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="tt-primary" disabled={isMutating || !link}>
-            Save lesson
-          </button>
-        </div>
       </form>
     </dialog>
   );
@@ -780,6 +871,8 @@ function Substitutes({ plan, save }: { plan: Programme; save: Save }) {
   plan.covers
     .filter((c) => c.date === date && c.lesson.slot === lesson?.slot)
     .forEach((c) => busy.add(c.teacherId));
+  const blocked = (teacher: string) =>
+    !!lesson && unavailable(w.planning?.blocks ?? [], teacher, lesson.day, periodOf(w, lesson));
   const staff = state.users.filter(
     (u) =>
       u.role === 'Teacher' && u.status === 'Active' && state.teacherProfiles.some((t) => t.userId === u.id)
@@ -836,9 +929,9 @@ function Substitutes({ plan, save }: { plan: Programme; save: Save }) {
               <select value={id} onChange={(e) => choose(e.target.value)}>
                 <option value="">Choose a teacher</option>
                 {staff.map((u) => (
-                  <option key={u.id} value={u.id} disabled={busy.has(u.id)}>
+                  <option key={u.id} value={u.id} disabled={busy.has(u.id) || blocked(u.id)}>
                     {u.fullName}
-                    {busy.has(u.id) ? ' · Busy' : ' · Available'}
+                    {busy.has(u.id) ? ' · Busy' : blocked(u.id) ? ' · Unavailable' : ' · Available'}
                   </option>
                 ))}
               </select>

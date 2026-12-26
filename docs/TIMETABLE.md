@@ -30,3 +30,15 @@ A view-only academic administrator can inspect and print published schedules. St
 For printing, open the weekly view and select Print / Save PDF. Choose the week for dated cover. The school master, teacher and section prints use A4 landscape with a signature line. Large schedules may need multiple sheets. The week selector projects the current published pattern onto a date. It is not a historical archive. Old free-text schedule hints remain available until first publication. They do not reserve rooms or periods.
 
 If a different administrator saved changes first, refresh and review their version before re-entering your change. Keep published assignments current when a staff member leaves.
+
+## Generator
+
+An administrator with academic management access can open Timetable → Generator.
+Choose the year and working hours first. Each season keeps its own rules in the existing weekly_plans column. No additional database migration is needed after Phase 1.
+
+1. Enter the weekly total and a room for each assigned section and subject. Blank or zero leaves its existing lessons in place. Use draft counts fills in the existing totals. Lock a lesson in the weekly editor to preserve its room, time and assignment. Unlock before changing it.
+2. Add recurring periods of teacher unavailability in Pakistan time. A restriction excludes any overlapping teaching period and applies to substitutions once published. Save rules stores the settings on the draft without moving lessons. If current lessons conflict, generate a new preview first.
+3. Generate preview runs locally. It keeps locked lessons and upcoming cover commitments. Other requested lessons can move. Check all sections and daily loads. A teacher assignment fixes the weekly total, so changing the teacher or total is an administrative decision. Workload limits give warnings.
+4. Save generated draft replaces the season draft only. Adjust individual lessons in Weekly timetable. Meet or update the saved targets before publishing. Publication still replaces the whole school week.
+
+The bounded search tries alternative arrangements and can miss a feasible solution. It never saves an incomplete result automatically. Review unavailable times, shared rooms and locks if a full week cannot be found. Save changes before leaving the module.

@@ -230,3 +230,140 @@ test('weekly workload uses inclusive limits and counts scheduled classes only', 
   week.lessons.push({ ...week.lessons[0], day: 1 });
   assert.equal(weeklyLoad(week, 'A').status, 'Overloaded');
 });
+
+import { generateWeek } from '../utils/generateWeek.ts';
+import { currentCourses, targetErrors, roomKey } from '../utils/planning.ts';
+
+function sample() {
+  const { s, week, apply } = setup();
+  week.lessons[0].locked = true;
+  const courses = currentCourses(s);
+  const rules = {
+    targets: courses.map((c) => ({
+      assignmentId: c.assignmentId,
+      teacherId: c.teacherId,
+      room: 'Shared lab',
+      count: 5,
+    })),
+    blocks: [{ teacherId: 'A', day: 1, start: '08:00', end: '15:00' }],
+  };
+  const input = { week, rules, courses, covers: [], publishedDays: [] };
+  return { s, apply, input };
+}
+test('preview respects availability, locks, rooms, teacher load and exact targets without writing', () => {
+  const { s, apply, input } = sample();
+  const before = structuredClone(input);
+  const result = generateWeek(input);
+  assert.deepEqual(input, before);
+  assert.ok('week' in result);
+  const { week } = result;
+  assert.deepEqual(targetErrors(week, input.courses), []);
+  assert.equal(week.lessons.length, 15);
+  assert.deepEqual(week.lessons[0], input.week.lessons[0]);
+  const a = week.lessons.filter((l) => l.teacherId === 'A');
+  assert.equal(new Set(a.map((l) => l.day)).size, 5);
+  assert.ok(!a.some((l) => l.day === 1));
+  apply('generate', { week });
+  assert.equal(programme(s)?.published, undefined);
+  apply('publish');
+  for (const user of [
+    ...s.users,
+    { role: 'Student', id: 'student' } as User,
+    { role: 'Admin', moduleAccess: { academics: 'view' } } as User,
+  ]) {
+    const view = visibleTimetables(s, user)?.[0];
+    assert.ok(view?.published);
+    assert.ok(!view.published.planning && !view.published.lessons.some((l) => l.locked));
+    assert.deepEqual(view.drafts, []);
+  }
+});
+test('capacity and locked time conflicts never yield partial drafts', () => {
+  const { input } = sample();
+  input.rules.targets[0].count = 39;
+  assert.ok('error' in generateWeek(input));
+  input.rules.targets[0].count = 5;
+  input.rules.blocks[0].day = 0;
+  assert.ok('error' in generateWeek(input));
+  input.rules.blocks = [];
+  for (const t of input.rules.targets) t.count = 20;
+  assert.ok('error' in generateWeek(input));
+});
+test('server protects locks, requires explicit unlock and blocks incomplete publication', () => {
+  const { input, apply } = sample();
+  const week = { ...input.week, planning: input.rules };
+  apply('draft', { week });
+  assert.throws(() => apply('generate', { week }), /needs/);
+  assert.throws(() => apply('publish'), /needs/);
+  assert.throws(() => apply('draft', { week: { ...week, lessons: [] } }), /Unlock/);
+  apply('unlock', { day: 0, slot: 1, sectionId: 'A' });
+  apply('draft', { week: { ...week, lessons: [] } });
+});
+test('server rejects invalid targets, inactive teachers and unavailable periods', () => {
+  const { input, s } = sample();
+  const week = { ...input.week, planning: input.rules };
+  const t = input.rules.targets[0];
+  for (const count of [0, -1, 3.2, 211]) {
+    t.count = count;
+    assert.throws(() => checkedWeek(s, week), /weekly/);
+  }
+  t.count = 5;
+  input.rules.blocks[0].day = 0;
+  assert.throws(() => checkedWeek(s, week), /unavailable/);
+  input.rules.blocks[0].end = '08:15';
+  checkedWeek(s, week);
+  input.rules.targets.push(t);
+  assert.throws(() => checkedWeek(s, week), /repeated/);
+  input.rules.targets.pop();
+  s.users[0].status = 'Inactive' as User['status'];
+  assert.throws(() => checkedWeek(s, week), /assignment/);
+});
+test('upcoming cover is protected and unavailable substitutes are refused', () => {
+  const { s, week, cover, apply } = setup();
+  week.planning = { targets: [], blocks: [{ teacherId: 'C', day: 0, start: '08:10', end: '08:20' }] };
+  apply('draft');
+  apply('publish');
+  assert.throws(() => apply('cover', cover), /unavailable/);
+  week.planning.blocks = [];
+  apply('draft');
+  apply('publish');
+  apply('cover', cover);
+  const courses = currentCourses(s);
+  const result = generateWeek({
+    week,
+    courses,
+    covers: programme(s)!.covers,
+    publishedDays: week.days,
+    rules: { blocks: [], targets: courses.map((c) => ({ ...c, count: 5 })) },
+  });
+  assert.ok('week' in result);
+  assert.ok(result.week.lessons.some((l) => l.assignmentId === 'A' && l.day === 0 && l.slot === 1));
+  assert.ok(!result.week.lessons.some((l) => l.teacherId === 'C' && l.day === 0 && l.slot === 1));
+});
+test('fully booked multi-section weeks have no repeated teacher, room or section', () => {
+  const week = initialWeek('Regular');
+  const courses = Array.from({ length: 80 }, (_, i) => ({
+    assignmentId: 'a' + i,
+    sectionId: 's' + Math.floor(i / 8),
+    teacherId: 't' + ((Math.floor(i / 8) + (i % 8)) % 10),
+    room: 'r' + Math.floor(i / 8),
+    teacher: 'T',
+    group: 'G',
+    subject: 'M',
+  }));
+  const result = generateWeek({
+    week,
+    courses,
+    covers: [],
+    publishedDays: [],
+    rules: { blocks: [], targets: courses.map((c) => ({ ...c, count: 5 })) },
+  });
+  assert.ok('week' in result);
+  assert.equal(result.week.lessons.length, 400);
+  assert.deepEqual(targetErrors(result.week, courses), []);
+  for (const key of ['teacherId', 'sectionId', 'room'] as const) {
+    assert.equal(
+      new Set(result.week.lessons.map((l) => [l.day, l.slot, roomKey(l[key])].join('/'))).size,
+      400
+    );
+  }
+});

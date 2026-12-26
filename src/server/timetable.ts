@@ -1,3 +1,4 @@
+import { currentCourses, preservesLocks, roomKey, targetErrors, unavailable } from '../utils/planning.ts';
 import { randomUUID } from 'node:crypto';
 import type { ERPDatabaseState as State, User } from '../types/erp.ts';
 import { activePeriod, validDay } from '../utils/academicCalendar.ts';
@@ -13,6 +14,7 @@ import {
   weekdays,
   type Cover,
   type Lesson,
+  type Planning,
   type Programme,
   type SchoolDay,
   type Week,
@@ -61,6 +63,45 @@ function checkedDay(d: SchoolDay): SchoolDay {
   return { day: d.day, open: d.open, close: d.close, periods };
 }
 
+function checkedPlanning(s: State, rules: Planning, staff: Map<string, User>): Planning {
+  requireValue(
+    rules &&
+      Array.isArray(rules.targets) &&
+      rules.targets.length <= 5000 &&
+      Array.isArray(rules.blocks) &&
+      rules.blocks.length <= 5000,
+    'Invalid generator settings.'
+  );
+  const courses = new Map(currentCourses(s).map((c) => [c.assignmentId, c]));
+  const seen = new Set<string>();
+  let total = 0;
+  const targets = rules.targets.map((t) => {
+    const course = courses.get(t?.assignmentId);
+    requireValue(
+      course && course.teacherId === t.teacherId && !seen.has(course.assignmentId),
+      'A weekly target is repeated or its teacher assignment changed. Review the generator settings.'
+    );
+    seen.add(course.assignmentId);
+    requireValue(within(t.count, 211) && t.count > 0, 'Choose 1–210 weekly periods per target.');
+    total += t.count;
+    return {
+      assignmentId: course.assignmentId,
+      teacherId: course.teacherId,
+      count: t.count,
+      room: label(t.room, 'room'),
+    };
+  });
+  requireValue(total <= 5000, 'Limit weekly targets to 5,000 lessons.');
+  const blocks = rules.blocks.map((b) => {
+    requireValue(
+      b && staff.has(b.teacherId) && within(b.day, 7) && time(b.start) && time(b.end) && b.start < b.end,
+      'Check the unavailable teacher, day and time range.'
+    );
+    return { teacherId: b.teacherId, day: b.day, start: b.start, end: b.end };
+  });
+  return { targets, blocks };
+}
+
 // Derive every name and relationship from school records. Never accept client labels.
 export function checkedWeek(s: State, w: Week): Week {
   const { year } = activePeriod(s);
@@ -83,6 +124,7 @@ export function checkedWeek(s: State, w: Week): Week {
   const staff = new Map(
     s.users.filter((u) => u.role === 'Teacher' && u.status === 'Active').map((u) => [u.id, u])
   );
+  const planning = w.planning === undefined ? undefined : checkedPlanning(s, w.planning, staff);
   const links = new Map(s.teacherAssignments.map((a) => [a.id, a]));
   const occupied = new Map<string, string>();
   const lessons = w.lessons.map((l) => {
@@ -109,6 +151,11 @@ export function checkedWeek(s: State, w: Week): Week {
       c && section && subject && teacher,
       'Select an active teacher, class, section and subject for this year.'
     );
+    requireValue(l.locked === undefined || typeof l.locked === 'boolean', 'Invalid lesson lock.');
+    requireValue(
+      !unavailable(planning?.blocks ?? [], teacher.id, l.day, day.periods[l.slot]),
+      teacher.fullName + ' is unavailable on ' + weekdays[day.day] + ' at ' + day.periods[l.slot].start + '.'
+    );
     const room = label(l.room, 'room');
     const group = c.name + ' · ' + section.name;
     const when = weekdays[day.day] + ' ' + day.periods[l.slot].start;
@@ -116,7 +163,7 @@ export function checkedWeek(s: State, w: Week): Week {
     for (const [kind, id, name] of [
       ['Section', section.id, group],
       ['Teacher', teacher.id, teacher.fullName],
-      ['Room', room.normalize('NFKC').toLowerCase().replace(/\s/g, ''), room],
+      ['Room', roomKey(room), room],
     ]) {
       const key = JSON.stringify([day.day, l.slot, kind, id]);
       requireValue(
@@ -126,6 +173,7 @@ export function checkedWeek(s: State, w: Week): Week {
       occupied.set(key, group + ' · ' + subject.name);
     }
     return {
+      ...(l.locked ? { locked: true } : {}),
       assignmentId: a.id,
       teacherId: teacher.id,
       teacher: teacher.fullName,
@@ -137,7 +185,14 @@ export function checkedWeek(s: State, w: Week): Week {
       slot: l.slot,
     };
   });
-  return { days, lessons, season: w.season, minimum: w.minimum, maximum: w.maximum };
+  return {
+    ...(planning ? { planning } : {}),
+    days,
+    lessons,
+    season: w.season,
+    minimum: w.minimum,
+    maximum: w.maximum,
+  };
 }
 
 function checkCover(
@@ -157,6 +212,10 @@ function checkCover(
     !w.lessons.some((l) => l.day === lesson.day && l.slot === lesson.slot && l.teacherId === teacherId) &&
       !others.some((c) => c.date === date && c.lesson.slot === lesson.slot && c.teacherId === teacherId),
     'Teacher conflict. This teacher already has a class or substitution at that time.'
+  );
+  requireValue(
+    !unavailable(w.planning?.blocks ?? [], teacherId, lesson.day, periodOf(w, lesson)),
+    'The substitute is unavailable at that time.'
   );
   return { date, lesson, teacherId, teacher: t.fullName };
 }
@@ -206,14 +265,35 @@ export function changeTimetable(
   };
   const { operation } = input;
   let details = '';
-  if (operation === 'draft') {
+  if (operation === 'unlock') {
+    const draft = plan.drafts.find((d) => d.season === input.season);
+    const match = draft?.lessons.find(
+      (l) => l.locked && l.sectionId === input.sectionId && l.day === input.day && l.slot === input.slot
+    );
+    requireValue(draft && match, 'Select a locked draft lesson.');
+    const lessons = draft.lessons.map((l) => (l === match ? { ...l, locked: false } : l));
+    plan.drafts = plan.drafts.map((d) => (d === draft ? { ...draft, lessons } : d));
+    details = draft.season + ' · ' + match.group + ' · ' + match.subject;
+  } else if (operation === 'draft' || operation === 'generate') {
     const week = checkedWeek(s, input.week as Week);
+    const previous = plan.drafts.find((d) => d.season === week.season);
+    requireValue(
+      !previous || preservesLocks(previous, week),
+      'Unlock the affected lesson before changing its time, room or assignment.'
+    );
+    if (operation === 'generate') {
+      requireValue(week.planning?.targets.length, 'Set weekly targets before generating.');
+      const issues = targetErrors(week, currentCourses(s));
+      requireValue(!issues.length, issues[0]);
+    }
     plan.drafts = [...plan.drafts.filter((d) => d.season !== week.season), week];
     details = week.season + ' · ' + week.lessons.length + ' lessons';
   } else if (operation === 'publish') {
     const draft = plan.drafts.find((d) => d.season === input.season);
     requireValue(draft, 'Save a draft first.');
     const w = checkedWeek(s, draft);
+    const issues = targetErrors(w, currentCourses(s));
+    requireValue(!issues.length, issues[0] + ' Review your targets in Generator.');
     requireValue(w.lessons.length || input.confirmEmpty === true, 'Confirm publishing an empty timetable.');
     const covers: Cover[] = [];
     for (const c of plan.covers.filter((c) => c.date >= today)) {
@@ -268,22 +348,33 @@ export function changeTimetable(
   return details;
 }
 
+// Availability and draft locks belong to academic managers only.
+function publicLesson({ locked, ...lesson }: Lesson): Lesson {
+  return lesson;
+}
+function publicWeek({ planning, ...week }: Week): Week {
+  return { ...week, lessons: week.lessons.map(publicLesson) };
+}
+const publicCover = (c: Cover) => ({ ...c, lesson: publicLesson(c.lesson) });
+
 export function visibleTimetables(s: State, user: User): Programme[] | null {
   const plan = programme(s);
   if (user.role === 'Admin') {
     if (!canAccessAdminModule(user, 'academics')) return [];
     if (s.timetables === null) return null;
     if (canAccessAdminModule(user, 'academics', 'manage')) return plan ? [plan] : [];
-    return plan?.published ? [{ ...plan, drafts: [] }] : [];
+    return plan?.published
+      ? [{ ...plan, drafts: [], published: publicWeek(plan.published), covers: plan.covers.map(publicCover) }]
+      : [];
   }
   if (!plan?.published) return [];
   const profile = s.studentProfiles.find((p) => p.userId === user.id);
   if (user.role === 'Student' && !profile?.sectionId) return [];
   const mine = (l: Lesson) =>
     user.role === 'Teacher' ? l.teacherId === user.id : l.sectionId === profile?.sectionId;
-  const published = { ...plan.published, lessons: plan.published.lessons.filter(mine) };
+  const published = publicWeek({ ...plan.published, lessons: plan.published.lessons.filter(mine) });
   const covers = plan.covers.filter(
     (c) => mine(c.lesson) || (user.role === 'Teacher' && c.teacherId === user.id)
   );
-  return [{ ...plan, drafts: [], published, covers }];
+  return [{ ...plan, drafts: [], published, covers: covers.map(publicCover) }];
 }
