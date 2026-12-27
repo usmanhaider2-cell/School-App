@@ -1452,7 +1452,10 @@ export const AdminSecondaryModules: React.FC<SecondaryProps> = ({
   if (activeTab === 'school-settings') {
     const handleSaveSettings = async (e: React.FormEvent) => {
       e.preventDefault();
-      await mutate('UPDATE_SCHOOL_SETTINGS', schoolForm, 'Institutional Settings Saved');
+      const result = await mutate('UPDATE_SCHOOL_SETTINGS',
+        { ...schoolForm, expectedAt: schoolForm.updatedAt }, 'Institutional Settings Saved');
+      const savedAt = result.savedAt;
+      if (result.ok && savedAt) setSchoolForm(previous => ({ ...previous, updatedAt: savedAt }));
     };
 
     return (

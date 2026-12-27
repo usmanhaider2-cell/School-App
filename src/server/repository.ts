@@ -1,3 +1,4 @@
+import { financeActions, type WriteScope } from './writeScope.ts';
 import { portalFilter, type Viewer } from './portalRead.ts';
 import crypto from 'node:crypto';
 import {
@@ -126,11 +127,12 @@ function rowsFor<T>(
   return (tables.get(table) || []).map((row) => decodeRow<T>(table, row));
 }
 
-async function readTables(client: Pick<DatabaseClient, 'query'>, viewer?: Viewer): Promise<Map<TableName, Record<string, unknown>[]>> {
+async function readTables(client: Pick<DatabaseClient, 'query'>, viewer?: Viewer, scope?: WriteScope): Promise<Map<TableName, Record<string, unknown>[]>> {
   const tables = new Map<TableName, Record<string, unknown>[]>();
   // Only identifiers from the static schema are interpolated. Preserve the
   // per-table ordering while fetching the snapshot in one network round trip.
-  const queries = TABLE_NAMES.map((table) => {
+  const names = scope?.tables ?? TABLE_NAMES;
+  const queries = names.map((table) => {
     const ordering = table === 'challan_items'
       ? ' ORDER BY challan_id, id'
       : table === 'cash_handover_history'
@@ -145,11 +147,14 @@ async function readTables(client: Pick<DatabaseClient, 'query'>, viewer?: Viewer
       : '*, xmin::text AS __revision';
     // to_jsonb also works while an existing database awaits the additive migration.
     if (viewer && table === 'schools') columns += ", to_jsonb(schools)->'weekly_plans' AS weekly_plans";
-    const where = viewer ? ' WHERE ' + portalFilter(table, viewer.role) : '';
+    const where = viewer ? ' WHERE ' + portalFilter(table, viewer.role)
+      : scope?.actorOnly && table === 'users' ? ' WHERE id = $1'
+      : scope?.actorOnly && (table === 'user_permissions' || table === 'user_module_access') ? ' WHERE user_id = $1'
+      : scope?.filter?.table === table ? ' WHERE ' + scope.filter.where : '';
     return `SELECT '${table}' AS source_table, COALESCE(json_agg(items), '[]'::json) AS records
             FROM (SELECT ${columns} FROM public."${table}"${where}${ordering}) AS items`;
   });
-  const result = await client.query(queries.join(' UNION ALL '), viewer && viewer.role !== 'Admin' ? [viewer.id] : undefined);
+  const result = await client.query(queries.join(' UNION ALL '), viewer && viewer.role !== 'Admin' ? [viewer.id] : scope?.filter?.args ?? (scope?.actorOnly ? [scope.actorOnly] : undefined));
   for (const row of result.rows) {
     const table = row.source_table as TableName;
     if (!TABLE_NAMES.includes(table) || !Array.isArray(row.records) || tables.has(table)) {
@@ -157,7 +162,7 @@ async function readTables(client: Pick<DatabaseClient, 'query'>, viewer?: Viewer
     }
     tables.set(table, row.records);
   }
-  if (tables.size !== TABLE_NAMES.length) throw new Error('Incomplete school database snapshot.');
+  if (tables.size !== names.length) throw new Error('Incomplete school database snapshot.');
   return tables;
 }
 
@@ -316,7 +321,33 @@ function assembleStorage(tables: Map<TableName, Record<string, unknown>[]>): Per
 
 export class CalendarConflict extends Error {}
 
-async function calendarSnapshot(client: DatabaseClient) {
+type Guard = { actor: string; action: string; key: string; date: string };
+
+// Capture read dependencies too: an insert (e.g. another payment or a new
+// mark) has no original row for the per-row xmin update check to protect.
+async function calendarSnapshot(client: DatabaseClient, guard?: Guard) {
+  const attendance = guard?.action === 'SAVE_ATTENDANCE_BATCH';
+  const marks = guard?.action === 'SAVE_ASSESSMENT_MARKS';
+  const finance = guard && financeActions.has(guard.action);
+  const extra = guard ? `,
+      (SELECT xmin::text FROM public.users WHERE id=$1),
+      (SELECT jsonb_agg(xmin::text ORDER BY permission) FROM public.user_permissions WHERE user_id=$1),
+      (SELECT jsonb_agg(xmin::text ORDER BY module) FROM public.user_module_access WHERE user_id=$1)
+      ${attendance || marks ? `,
+        (SELECT jsonb_agg(jsonb_build_array(user_id, xmin::text) ORDER BY user_id)
+         FROM public.student_profiles WHERE section_id=${attendance ? '$2' : '(SELECT section_id FROM public.assessments WHERE id=$2)'})` : ''}
+      ${attendance ? `,
+        (SELECT jsonb_agg(jsonb_build_array(id,xmin::text) ORDER BY id)
+         FROM public.attendance_records WHERE section_id=$2 AND attendance_date=$3::date)` : ''}
+      ${marks ? `,
+        (SELECT xmin::text FROM public.assessments WHERE id=$2),
+        (SELECT jsonb_agg(jsonb_build_array(id,xmin::text) ORDER BY id) FROM public.student_marks WHERE assessment_id=$2)` : ''}
+      ${finance ? `,
+        (SELECT md5(string_agg(id || ':' || xmin::text, ',' ORDER BY id)) FROM public.payments),
+        (SELECT md5(string_agg(id || ':' || xmin::text, ',' ORDER BY id)) FROM public.fee_challans),
+        (SELECT md5(string_agg(id || ':' || xmin::text, ',' ORDER BY id)) FROM public.fines),
+        (SELECT md5(string_agg(id || ':' || xmin::text, ',' ORDER BY id)) FROM public.fee_structures)` : ''}` : '';
+  const params = guard ? [guard.actor, ...(attendance || marks ? [guard.key] : []), ...(attendance ? [guard.date] : [])] : undefined;
   const result = await client.query(`
     SELECT jsonb_build_array(
       (SELECT jsonb_build_array(current_academic_year_id, xmin::text) FROM public.schools),
@@ -326,16 +357,20 @@ async function calendarSnapshot(client: DatabaseClient) {
       (SELECT jsonb_agg(t ORDER BY id) FROM public.academic_terms t),
       (SELECT jsonb_agg(jsonb_build_array(id, academic_year_id) ORDER BY id) FROM public.classes),
       (SELECT jsonb_agg(jsonb_build_array(id, term_id, scheduled_date, due_date) ORDER BY id) FROM public.assessments)
+      ${extra}
     )::text AS snapshot
-  `);
+  `, params);
   return String(result.rows[0]?.snapshot);
 }
 
-export async function loadPostgresStorage(pool: DatabasePool): Promise<PersistedStorage> {
+export async function loadPostgresStorage(pool: DatabasePool, scope?: WriteScope, guard?: Guard): Promise<PersistedStorage> {
+  // CREATE_SECTION has an atomic INSERT + audit CTE and a unique index.
+  // Its validation read is one statement and is never diffed or persisted.
+  if (scope?.sectionInsert) return assembleStorage(await readTables(pool, undefined, scope));
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const tables = await readTables(client);
+    const tables = await readTables(client, undefined, scope);
     const versions = new Map<string, string>();
     for (const [table, rows] of tables) {
       for (const row of rows) {
@@ -346,7 +381,7 @@ export async function loadPostgresStorage(pool: DatabasePool): Promise<Persisted
     }
     const storage = assembleStorage(tables);
     baselines.set(storage.erp, {
-      source: JSON.stringify(storage), versions, calendar: await calendarSnapshot(client),
+      source: JSON.stringify(storage), versions, guard, calendar: await calendarSnapshot(client, guard),
     });
     await client.query('COMMIT');
     return storage;
@@ -367,6 +402,7 @@ type Baseline = {
   source: string;
   versions: Map<string, string>;
   calendar: string;
+  guard?: Guard;
 };
 
 // Each request gets its own immutable comparison point. Never expose row
@@ -513,7 +549,8 @@ export async function persistPostgresStorage(
     await client.query('SET CONSTRAINTS ALL DEFERRED');
     if (original) {
       await client.query('SELECT id FROM public.schools FOR UPDATE');
-      if (original.calendar !== await calendarSnapshot(client)) {
+      if (original.calendar !== await calendarSnapshot(client, original.guard)) {
+        if (original.guard) throw new RecordConflict();
         throw new CalendarConflict('Calendar data changed. Refresh and try again.');
       }
     }
@@ -549,9 +586,9 @@ export async function persistPostgresStorage(
     }
     const calendarChanged = batches.some(batch =>
       ['schools','academic_years','academic_terms','classes','assessments','teacher_assignments','users'].includes(batch.table));
-    const calendar = !original || calendarChanged ? await calendarSnapshot(client) : original.calendar;
+    const calendar = !original || calendarChanged || original.guard ? await calendarSnapshot(client, original?.guard) : original.calendar;
     await client.query('COMMIT');
-    baselines.set(storage.erp, { source, versions, calendar });
+    baselines.set(storage.erp, { source, versions, calendar, guard: original?.guard });
     return batches.reduce((count, batch) => count + batch.rows.length, 0);
   } catch (error) {
     if (transactionStarted) {

@@ -9,7 +9,7 @@ import {
   calculateGrade,
 } from '../../types/erp.ts';
 import { PrintableReportCardModal } from '../ui/PrintDocuments.tsx';
-import { getPakistanDate } from '../../utils/localization.ts';
+import { formatPakistanDate, getPakistanDate } from '../../utils/localization.ts';
 
 type ExamSection = 'overview' | 'performance' | 'assessments' | 'reports';
 
@@ -346,21 +346,18 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
           <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
             Academic performance
           </h2>
-          <p className="mt-1 max-w-2xl text-xs text-slate-500 dark:text-slate-400">
-            Review published performance, find student results, manage assessment setup, and prepare reports.
-          </p>
         </div>
-        <button
+        {section !== 'assessments' && <button
           type="button"
           onClick={() => {
             setSection('assessments');
-            setCreateAssessment(true);
+            setCreateAssessment(Boolean(term && examClasses.length));
           }}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white hover:bg-[#174a3b]"
         >
           <ClipboardList className="h-4 w-4" />
           Create assessment
-        </button>
+        </button>}
       </header>
 
       <div role="tablist" aria-label="Exams and results sections" className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-200/70 p-1 dark:bg-slate-800">
@@ -589,16 +586,16 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
           <section className={`${panelClass} p-4 sm:p-5`}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Assessment management</h2>
-                <p className="mt-1 text-[11px] text-slate-500">Administrators can configure and review assessments. Teachers enter marks and publish results.</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Assessments</h2>
+                <p className="mt-1 text-[11px] text-slate-500">Teachers enter marks and publish results.</p>
               </div>
               <button type="button" disabled={!term || !examClasses.length} onClick={() => setCreateAssessment((open) => !open)} className="disabled:cursor-not-allowed disabled:opacity-50 min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                 {createAssessment ? 'Close form' : 'Create assessment'}
               </button>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-950">
-              <span>{term ? currentYear?.name + ' · ' + term.name + ' · ' + term.startDate + ' – ' + term.endDate
-                : 'No active term. Ask a school administrator to set a current year and activate a term.'}</span>
+              <span>{term ? currentYear?.name + ' · ' + term.name + ' · ' + formatPakistanDate(term.startDate) + ' – ' + formatPakistanDate(term.endDate)
+                : 'Activate a term in Academic Calendar to create assessments.'}</span>
               {term && !examClasses.length && <span>Link a class to this year before creating assessments.</span>}
               {term && examClasses.length > 0 && state.classes.some(c => !c.academicYearId && c.status === 'Active') && <span>Missing a class? Link it in Academic Calendar.</span>}
               {canConfigure && <button type="button" onClick={openCalendar} className="font-semibold underline">Academic Calendar</button>}
@@ -652,15 +649,21 @@ export const AdminExamsResults: React.FC<{ openCalendar: () => void }> = ({ open
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Section
                   <select className={inputClass} value={examSectionId} onChange={(event) => setExamSectionId(event.target.value)}>
+                    {!examSectionId && <option value="">Select a section</option>}
                     {state.sections.filter((item) => item.classId === examClassId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
                 </label>
                 <label className="grid gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">Subject
                   <select className={inputClass} value={examSubjectId} onChange={(event) => setExamSubjectId(event.target.value)}>
+                    {!examSubjectId && <option value="">Select a subject</option>}
                     {state.subjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
                 </label>
-                <p className="self-center text-[11px] text-slate-500">Passing threshold: 40% of maximum marks, consistent with the existing configuration workflow.</p>
+                {!state.sections.some(item => item.classId === examClassId) || !state.subjects.length ? (
+                  <p className="self-center text-xs text-amber-800 dark:text-amber-300" role="status">
+                    {!state.sections.some(item => item.classId === examClassId) ? 'Add a section for this class' : 'Add a subject'} in Classes &amp; Subjects first.
+                  </p>
+                ) : <p className="self-center text-xs text-slate-600 dark:text-slate-300">Passing marks: {examMaxMarks > 0 ? Math.round(examMaxMarks * 0.4) : '—'} (40%)</p>}
                 <button type="submit" disabled={!examTitle.trim() || examMaxMarks <= 0 || !examSectionId || !examSubjectId} className="min-h-10 rounded-lg bg-[#1e5b48] px-4 text-xs font-semibold text-white hover:bg-[#174a3b] disabled:cursor-not-allowed disabled:opacity-50">
                   Save assessment
                 </button>

@@ -1,3 +1,6 @@
+import { attendanceVersion, marksVersion, matchesVersion, conflictMessage } from './src/utils/editVersion.ts';
+import { financeActions, writeScope } from './src/server/writeScope.ts';
+import type { SaveDelta } from './src/utils/compactSave.ts';
 import { ReviewError, StudentApproval, studentDigest } from './src/server/studentApproval.ts';
 import { RequestBudget } from './src/server/httpSafety.ts';
 import { LiveSync } from './src/server/liveSync.ts';
@@ -649,6 +652,10 @@ async function checkSession(req: AuthedRequest, res: Response, next: NextFunctio
   }
 }
 
+function sameRevision(expected: unknown, current: string) {
+  return typeof expected === 'string' && Date.parse(expected) === Date.parse(current);
+}
+
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
   const session: SessionRecord = res.locals.session;
   const user = currentStorage().erp.users.find(u => u.id === session.userId);
@@ -961,7 +968,16 @@ async function startServer() {
           return res.status(401).json({ error: 'Session expired.', code: 'SESSION_EXPIRED' });
         }
       }
-      const storage = await loadPostgresStorage(getDatabasePool());
+      const mutation = _req.path.toLowerCase().replace(/\/$/, '') === '/mutate';
+      const { action, payload, compact } = _req.body;
+      const actor = res.locals.session?.userId;
+      const scope = mutation && compact === true ? writeScope(action, payload, actor) : undefined;
+      res.locals.compact = !!scope;
+      const guard = mutation ? {
+        actor, action, key: String(action === 'SAVE_ASSESSMENT_MARKS' ? payload.assessmentId : payload.sectionId),
+        date: validAttendanceDate(payload.date) ? payload.date : '2000-01-01',
+      } : undefined;
+      const storage = await loadPostgresStorage(getDatabasePool(), scope, guard);
       console.log(`DB LOAD for ${_req.method} ${_req.path}: ${Date.now() - loadStartedAt}ms`);
       if (!res.destroyed) requestStorage.run(storage, next);
     } catch (error) {
@@ -1056,6 +1072,57 @@ async function startServer() {
         });
       }
     }
+
+    // A retry after a lost response carries the same random submission ID.
+    // The audit primary key makes concurrent retries roll back atomically.
+    const submission = req.body.submission;
+    if (submission !== undefined && (typeof submission !== 'string' || !/^[a-f0-9]{32}$/.test(submission))) {
+      return res.status(400).json({ error: 'Invalid submission identifier.' });
+    }
+    const auditId = submission && 'aud-' + crypto.createHash('sha256')
+      .update(JSON.stringify([actor.id, action, submission])).digest('hex');
+    if (auditId && erp.auditLogs.some(row => row.id === auditId)) {
+      return res.status(409).json({ error: 'Already saved. Refresh to see the record.' });
+    }
+    const previousAudit = erp.auditLogs[0];
+    const tagSubmission = () => {
+      if (auditId && erp.auditLogs[0] && erp.auditLogs[0] !== previousAudit) erp.auditLogs[0].id = auditId;
+    };
+    const respond = () => {
+      const state = getScopedStateForUser(actor);
+      if (!res.locals.compact) return sendPortal(req, res, { success: true, state });
+      // Always apply the usual role projection before choosing returned fields.
+      const delta: SaveDelta = { auditLogs: state.auditLogs };
+      if (financeActions.has(action)) {
+        // The five collections form one balance snapshot. Never combine
+        // freshly settled charges with the client's older payment list.
+        const { feeStructures, feeChallans, payments, cashHandovers, fines } = state;
+        delta.finance = { feeStructures, feeChallans, payments, cashHandovers, fines };
+        delta.notifications = state.notifications;
+      }
+      switch (action) {
+        case 'CREATE_SECTION':
+        case 'CREATE_CLASS':
+          delta.classes = action === 'CREATE_CLASS' ? state.classes.slice(-1) : [];
+          delta.sections = action === 'CREATE_SECTION' || payload.sectionName ? state.sections.slice(-1) : [];
+          break;
+        case 'CREATE_SUBJECT':
+          delta.subjects = state.subjects.slice(-1);
+          break;
+        case 'SAVE_ATTENDANCE_BATCH':
+          delta.attendanceRecords = state.attendanceRecords;
+          delta.attendanceAmendments = state.attendanceAmendments;
+          break;
+        case 'SAVE_ASSESSMENT_MARKS':
+          delta.studentMarks = state.studentMarks;
+          delta.assessments = state.assessments.filter(a => a.id === payload.assessmentId);
+          break;
+        case 'MARK_NOTIFICATIONS_READ':
+          delta.notifications = state.notifications;
+          break;
+      }
+      return sendPortal(req, res, { success: true, delta, fullAdmin: actor.role === 'Admin' && isFullAccessAdmin(actor) });
+    };
 
     try {
       switch (action) {
@@ -1430,6 +1497,9 @@ async function startServer() {
           if (!profile || !userObj) {
             return res.status(404).json({ error: 'Student profile not found.' });
           }
+          if (!sameRevision(payload.expectedAt, userObj.updatedAt)) {
+            return res.status(409).json({ error: 'This record changed. Refresh and review it before saving.' });
+          }
           // Students can only update approved contact fields; Admins can update all fields
           if (actor.role === 'Student') {
             if (updates.phone !== undefined) userObj.phone = String(updates.phone).trim();
@@ -1460,6 +1530,9 @@ async function startServer() {
           const userObj = erp.users.find((u) => u.id === teacherId);
           if (!profile || !userObj) {
             return res.status(404).json({ error: 'Teacher profile not found.' });
+          }
+          if (!sameRevision(payload.expectedAt, userObj.updatedAt)) {
+            return res.status(409).json({ error: 'This record changed. Refresh and review it before saving.' });
           }
           if (updates.fullName) userObj.fullName = String(updates.fullName).trim();
           if (updates.phone !== undefined) userObj.phone = String(updates.phone).trim();
@@ -1573,13 +1646,14 @@ async function startServer() {
             room: String(room || '').trim(),
           };
           addAuditLog(actor, 'Created Class Section', 'Academic Management', `${classId} · ${name}`, 'Added new section to class.');
+          tagSubmission();
           if (!DEMO_MODE && !(await insertSection(getDatabasePool(), section, erp.auditLogs[0]))) {
             erp.auditLogs.shift();
             return res.status(409).json({ error: 'This section already exists. Refresh to see it.' });
           }
           erp.sections.push(section);
           live.changed();
-          return sendPortal(req, res, { success: true, state: getScopedStateForUser(actor) });
+          return respond();
 
         }
 
@@ -1691,6 +1765,9 @@ async function startServer() {
             }
           }
 
+          if (!matchesVersion(payload.expected, attendanceVersion(erp, sectionId, date))) {
+            return res.status(409).json({ error: conflictMessage, code: 'STALE_SHEET' });
+          }
           const nowIso = new Date().toISOString();
           for (const item of entries) {
             const existing = erp.attendanceRecords.find(
@@ -1842,6 +1919,9 @@ async function startServer() {
             return res.status(400).json({ error: 'Student marks entries are required.' });
           }
 
+          if (!matchesVersion(payload.expected, marksVersion(erp, assessmentId))) {
+            return res.status(409).json({ error: conflictMessage, code: 'STALE_SHEET' });
+          }
           if (publishResults) {
             const included = new Set(marksEntries.map(entry => entry.studentId));
             const roster = new Set(erp.studentProfiles.filter(p => p.classId === assessment.classId &&
@@ -1871,6 +1951,7 @@ async function startServer() {
             }
           }
 
+          let marksChanged = false;
           const nowIso = new Date().toISOString();
           for (const entry of marksEntries) {
             const numMarks = Number(entry.obtainedMarks);
@@ -1882,6 +1963,7 @@ async function startServer() {
               if (existing.obtainedMarks === numMarks && existing.grade === grade &&
                   existing.teacherRemarks === String(entry.teacherRemarks || '') &&
                   existing.remarksVisibleToStudent === (entry.remarksVisibleToStudent !== false)) continue;
+              marksChanged = true;
               existing.obtainedMarks = numMarks;
               existing.grade = grade;
               existing.teacherRemarks = String(entry.teacherRemarks || '');
@@ -1889,6 +1971,7 @@ async function startServer() {
               existing.updatedBy = actor.id;
               existing.updatedAt = nowIso;
             } else {
+              marksChanged = true;
               erp.studentMarks.push({
                 id: `mk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 assessmentId,
@@ -1904,6 +1987,9 @@ async function startServer() {
           }
 
           if (publishResults) {
+            if (!marksChanged && assessment.workflowStatus === 'Approved') {
+              return res.status(409).json({ error: 'These results are already published.' });
+            }
             assessment.workflowStatus = 'Approved';
 
             const enrolled = erp.studentProfiles.filter(
@@ -2633,6 +2719,9 @@ async function startServer() {
           if (actor.role !== 'Admin') {
             return res.status(403).json({ error: 'Only Administrators can modify school settings.' });
           }
+          if (!sameRevision(payload.expectedAt, erp.schoolSettings.updatedAt)) {
+            return res.status(409).json({ error: 'This record changed. Refresh and review it before saving.' });
+          }
           const settings = settingsUpdate(erp.schoolSettings, payload);
           if (!settings) return res.status(400).json({ error: 'Check school name, email and policy settings.' });
           erp.schoolSettings = settings;
@@ -2644,13 +2733,11 @@ async function startServer() {
           return res.status(400).json({ error: `Unsupported mutation action: ${action}` });
       }
 
+      tagSubmission();
       await saveDatabase(revokeUserId);
       if (revokeUserId) live.revoke(revokeUserId);
       live.changed(action === 'MARK_NOTIFICATIONS_READ' ? actor.id : undefined);
-      return sendPortal(req, res, {
-        success: true,
-        state: getScopedStateForUser(actor),
-      });
+      return respond();
     } catch (err: unknown) {
       if (err instanceof TimetableError) return res.status(400).json({error:err.message});
       if (err instanceof CalendarConflict || err instanceof RecordConflict) return res.status(409).json({ error: err.message });

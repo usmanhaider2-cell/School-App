@@ -1,3 +1,4 @@
+import { mergeSave } from '../utils/compactSave.ts';
 import { reconcile, watchPortal } from '../utils/liveSync.ts';
 import { csvCell, endPortalSession, portalFetch } from '../utils/portalClient.ts';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
@@ -32,7 +33,7 @@ interface ERPContextValue {
   requestPasswordReset: (email: string) => Promise<{ ok: boolean; demoResetToken?: string; error?: string }>;
   confirmPasswordReset: (email: string, resetToken: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
-  mutate: (action: string, payload: Record<string, any>, successTitle?: string) => Promise<{ ok: boolean; error?: string; demoLink?: string; approved?: boolean }>;
+  mutate: (action: string, payload: Record<string, any>, successTitle?: string) => Promise<{ ok: boolean; error?: string; demoLink?: string; savedAt?: string; approved?: boolean }>;
   exportCSV: (filename: string, headers: string[], rows: (string | number)[][]) => void;
   clearSessionExpired: () => void;
 }
@@ -163,7 +164,6 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setState(data.state);
       setDemoMode(data.demo === true);
       setSessionExpired(false);
-      addToast('Signed In', `Welcome back, ${data.user.fullName} (${data.user.role} Portal).`, 'success');
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: 'Unable to reach authentication server. Please try again.' };
@@ -282,6 +282,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, expire);
   }, [token, currentUser?.id]);
 
+  const uncertain = React.useRef<{ body: string; id: string } | null>(null);
   const mutate = async (action: string, payload: Record<string, any>, successTitle = 'Changes Saved') => {
     if (!token) return { ok: false, error: 'Session expired. Please sign in again.' };
     if (pendingSave.current) {
@@ -293,14 +294,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pendingSave.current = true;
     setIsMutating(true);
     try {
+      const body = /PASSWORD|ACCOUNT_EMAIL|CREATE_USER/.test(action) ? '' : JSON.stringify({ action, payload });
+      const submission = uncertain.current?.body === body ? uncertain.current.id :
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+      uncertain.current = body ? { body, id: submission } : null;
+      const reminder = window.setTimeout(() => {
+        if (pendingSave.current && sessionStorage.getItem(TOKEN_STORAGE_KEY) === token)
+          addToast('Still saving', 'Waiting for the server. Please keep this page open.', 'info');
+      }, 4000);
       const res = await portalFetch('/api/mutate', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ action, payload }),
-      });
+        body: JSON.stringify({ action, payload, compact: true, submission }),
+      }).finally(() => window.clearTimeout(reminder));
       const data = await res.json();
       if (sessionStorage.getItem(TOKEN_STORAGE_KEY) !== token) return { ok: false, error: 'Session changed.' };
       if (!res.ok) {
@@ -312,6 +321,12 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         addToast('Operation Failed', data.error || 'Could not complete request.', 'error');
         return { ok: false, error: data.error || 'Operation failed.' };
+      }
+      uncertain.current = null;
+      if (data.delta && data.success) {
+        setState(previous => mergeSave(previous, data.delta, data.fullAdmin === true));
+        addToast(successTitle, 'Changes were saved and synchronized.', 'success');
+        return { ok: true };
       }
       if (action === 'REQUEST_ACCOUNT_EMAIL') {
         return { ok: true, approved: data.approved, demoLink: demoMode ? data.demoLink : undefined };
@@ -330,7 +345,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : 'Changes were saved and synchronized.',
         'success'
       );
-      return { ok: true };
+      const savedAt = action === 'UPDATE_SCHOOL_SETTINGS' ? data.state.schoolSettings.updatedAt :
+        data.state.users.find((u: User) => u.id === currentUser?.id)?.updatedAt;
+      return { ok: true, savedAt };
     } catch (err: any) {
       const message = 'Save could not be confirmed. Refresh and check the record before retrying.';
       addToast('Connection interrupted', message, 'error');

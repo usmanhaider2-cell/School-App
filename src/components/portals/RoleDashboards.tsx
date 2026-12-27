@@ -9,6 +9,10 @@ import {
   ClipboardList,
   GraduationCap,
   Users,
+  UserPlus,
+  Plus,
+  UserRound,
+  type LucideIcon,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext.tsx';
 import {
@@ -28,37 +32,56 @@ const panelClass =
 const MetricCard: React.FC<{
   label: string;
   value: string | number;
-  detail: string;
+  detail?: string;
   icon: React.FC<{ className?: string }>;
 }> = ({ label, value, detail, icon: Icon }) => (
-  <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-    <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
+  <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex items-center justify-between gap-2 text-xs text-[#475569] dark:text-slate-300">
       <span className="font-medium">{label}</span>
-      <Icon className="h-4 w-4 shrink-0 text-[#1e5b48]" />
+      <Icon className="h-4 w-4 shrink-0 text-[#1e5b48] dark:text-emerald-300" />
     </div>
-    <div className="mt-2 text-2xl font-bold tabular-nums text-[#0F172A] dark:text-white">
+    <div className="mt-2 break-words text-xl sm:text-2xl font-bold tabular-nums text-[#0F172A] dark:text-white">
       {value}
     </div>
-    <p className="mt-1 text-[11px] text-[#64748B]">{detail}</p>
+    {detail && <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-300">{detail}</p>}
   </div>
 );
 
-const DashboardHeader: React.FC<{
-  role: string;
-  name: string;
-  schoolName: string;
-  subtitle: string;
-}> = ({ role, name, schoolName, subtitle }) => (
-  <section className="ui-panel workspace-banner p-5 sm:p-7">
-    <p className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-      {name} · {schoolName || 'School name not configured'}
-    </p>
-    <h1 className="ui-page-title mt-1">
-      Welcome back, {role === 'Admin' ? 'Admin' : role === 'Teacher' ? 'Teacher' : 'Student'}
-    </h1>
-    <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400 sm:text-sm">{subtitle}</p>
-  </section>
-);
+type Shortcut = { label: string; tab: string; icon: LucideIcon };
+
+const DashboardHeader: React.FC<DashboardProps & { actions: Shortcut[] }> = ({ actions, setActiveTab }) => {
+  const { currentUser } = useERP();
+  const today = getPakistanDate();
+  return (
+    <section className="ui-panel workspace-banner flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+      <div className="min-w-0">
+        <h1 className="ui-page-title break-words">Welcome{currentUser?.fullName && `, ${currentUser.fullName}`}</h1>
+        <time dateTime={today} className="mt-1 block text-sm text-slate-600 dark:text-slate-300">{formatPakistanDate(today)}</time>
+      </div>
+      {actions.length > 0 && (
+        <div role="group" aria-label="Quick actions" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          {actions.map(({ label, tab, icon: Icon }, index) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold sm:text-sm ${index === 0
+                ? 'col-span-2 bg-[#1e5b48] text-white hover:bg-[#174a3b]'
+                : 'border border-slate-300 bg-white text-[#173b31] hover:bg-emerald-50 dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700'}`}
+            >
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};
+
+const countLabel = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`;
+
+const metricsClass = 'grid grid-cols-2 gap-3 xl:grid-cols-4';
 
 const SectionHeading: React.FC<{ title: string; onViewAll?: () => void }> = ({
   title,
@@ -69,8 +92,9 @@ const SectionHeading: React.FC<{ title: string; onViewAll?: () => void }> = ({
     {onViewAll && (
       <button
         type="button"
+        aria-label={`View all: ${title}`}
         onClick={onViewAll}
-        className="text-xs font-semibold text-[#1e5b48] hover:underline"
+        className="text-xs font-semibold text-[#1e5b48] hover:underline dark:text-emerald-300"
       >
         View all
       </button>
@@ -91,19 +115,20 @@ export const AdminDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     state.schoolSettings.approvedLeaveCountsAsPresent
   );
   const summary = state.adminDashboardSummary;
+  const hasAttendance = (summary?.attendanceToday.total ?? attendanceToday.length) > 0;
   const canViewStudents = canAccessAdminModule(currentUser, 'student-profiles');
   const canViewAnnouncements = canAccessAdminModule(currentUser, 'announcements');
   const quickActions = [
     ...(canAccessAdminModule(currentUser, 'users', 'manage') &&
     canAccessAdminModule(currentUser, 'student-profiles', 'manage')
-      ? [{ label: 'Add Student', tab: 'create-student' }]
+      ? [{ label: 'Add Student', tab: 'create-student', icon: UserPlus }]
       : []),
     ...(canAccessAdminModule(currentUser, 'users', 'manage') &&
     canAccessAdminModule(currentUser, 'teachers', 'manage')
-      ? [{ label: 'Add Teacher', tab: 'create-teacher' }]
+      ? [{ label: 'Add Teacher', tab: 'create-teacher', icon: UserPlus }]
       : []),
     ...(canAccessAdminModule(currentUser, 'academics', 'manage')
-      ? [{ label: 'Create Class', tab: 'academics' }]
+      ? [{ label: 'Create Class', tab: 'academics', icon: Plus }]
       : []),
   ];
   const usersById = new Map(state.users.map(u => [u.id, u]));
@@ -121,22 +146,17 @@ export const AdminDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
     .slice(0, 4);
   return (
     <div className="space-y-5 sm:space-y-6">
-      <DashboardHeader
-        role="Admin"
-        name={currentUser?.fullName || ''}
-        schoolName={state.schoolSettings.name}
-        subtitle="A clear overview of today’s school operations."
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="Total Students" value={summary?.totalStudents ?? state.studentProfiles.length} detail="Enrolled students" icon={GraduationCap} />
-        <MetricCard label="Total Teachers" value={summary?.totalTeachers ?? state.teacherProfiles.length} detail="Registered teaching staff" icon={Users} />
-        <MetricCard label="Total Classes" value={summary?.totalClasses ?? state.classes.length} detail={`${summary?.totalSections ?? state.sections.length} class sections`} icon={BookOpen} />
+      <DashboardHeader setActiveTab={setActiveTab} actions={quickActions} />
+      <div className={metricsClass}>
+        <MetricCard label="Total Students" value={summary?.totalStudents ?? state.studentProfiles.length} icon={GraduationCap} />
+        <MetricCard label="Total Teachers" value={summary?.totalTeachers ?? state.teacherProfiles.length} icon={Users} />
+        <MetricCard label="Total Classes" value={summary?.totalClasses ?? state.classes.length} detail={countLabel(summary?.totalSections ?? state.sections.length, 'section')} icon={BookOpen} />
         <MetricCard
           label="Today’s Attendance"
-          value={`${summary?.attendanceToday.percentage ?? attendanceStats.percentage}%`}
-          detail={(summary?.attendanceToday.total ?? attendanceToday.length)
+          value={hasAttendance ? `${summary?.attendanceToday.percentage ?? attendanceStats.percentage}%` : '—'}
+          detail={hasAttendance
             ? `${summary?.attendanceToday.present ?? attendanceStats.present} present · ${summary?.attendanceToday.absent ?? attendanceStats.absent} absent`
-            : `No records · ${formatPakistanDate(today)}`}
+            : 'Not marked yet'}
           icon={CalendarCheck}
         />
       </div>
@@ -178,21 +198,6 @@ export const AdminDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
           </section>
         )}
       </div>
-      {quickActions.length > 0 && <section className={panelClass}>
-        <SectionHeading title="Quick Actions" />
-        <div className="flex flex-wrap gap-2">
-          {quickActions.map((action) => (
-            <button
-              key={action.label}
-              type="button"
-              onClick={() => setActiveTab(action.tab)}
-              className="rounded-xl border border-[#E2E8F0] bg-[#F6F8FC] px-4 py-2.5 text-xs font-semibold text-[#173b31] hover:bg-[#ebf1ed] dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              {action.label}
-            </button>
-          ))}
-        </div>
-      </section>}
     </div>
   );
 };
@@ -221,6 +226,11 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
   const plan = programme(state);
   const todaysClasses = assignments.filter(a=>legacyToday(a.scheduleSlot,today));
   const todayCount = plan?.published ? lessonsOn(plan,today).filter(l=>l.teacherId===currentUser?.id).length : todaysClasses.length;
+  const quickActions = [
+    { label: 'Mark Attendance', tab: 'attendance', icon: CalendarCheck },
+    { label: 'Manage Assignments', tab: 'assessments', icon: ClipboardList },
+    { label: 'Enter Results', tab: 'marks', icon: Award },
+  ];
   const todaysAssignments = myAssessments
     .filter((assessment) => assessment.type === 'Assignment')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -243,17 +253,12 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
   });
   return (
     <div className="space-y-5 sm:space-y-6">
-      <DashboardHeader
-        role="Teacher"
-        name={currentUser?.fullName || ''}
-        schoolName={state.schoolSettings.name}
-        subtitle={`${assignedClasses.size} assigned classes · ${sections.length} sections`}
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="Assigned Classes" value={assignedClasses.size} detail={`${sections.length} sections`} icon={BookOpen} />
-        <MetricCard label="Total Students" value={students.length} detail="Across your assigned sections" icon={Users} />
-        <MetricCard label="Today’s Classes" value={todayCount} detail={todayCount ? 'Scheduled for today' : 'No classes on today’s timetable'} icon={CalendarCheck} />
-        <MetricCard label="Pending Assignments" value={pendingAssignments.length} detail="Awaiting marks" icon={ClipboardList} />
+      <DashboardHeader setActiveTab={setActiveTab} actions={quickActions} />
+      <div className={metricsClass}>
+        <MetricCard label="Assigned Classes" value={assignedClasses.size} detail={countLabel(sections.length, 'section')} icon={BookOpen} />
+        <MetricCard label="Total Students" value={students.length} icon={Users} />
+        <MetricCard label="Today’s Classes" value={todayCount} icon={CalendarCheck} />
+        <MetricCard label="Assignments to mark" value={pendingAssignments.length} icon={ClipboardList} />
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section className={panelClass}>
@@ -330,11 +335,6 @@ export const TeacherDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
           ) : <EmptyState>No published announcements.</EmptyState>}
         </section>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setActiveTab('attendance')} className="rounded-xl bg-[#1e5b48] px-4 py-2.5 text-xs font-semibold text-white">Mark Attendance</button>
-        <button type="button" onClick={() => setActiveTab('assessments')} className="rounded-xl border border-[#E2E8F0] px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">Manage Assignments</button>
-        <button type="button" onClick={() => setActiveTab('marks')} className="rounded-xl border border-[#E2E8F0] px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">Enter Results</button>
-      </div>
     </div>
   );
 };
@@ -372,31 +372,37 @@ export const StudentDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
     .filter((announcement) => announcement.status === 'Published')
     .sort((a, b) => b.publishDate.localeCompare(a.publishDate))
     .slice(0, 3);
+  const profileAction = { label: 'My Profile', tab: 'profile', icon: UserRound };
+  const quickActions = [
+    { label: 'View Assignments', tab: 'assignments', icon: ClipboardList },
+    { label: 'View Results', tab: 'results', icon: Award },
+    profileAction,
+  ];
+  if (!profile) {
+    return (
+      <div className="space-y-5">
+        <DashboardHeader setActiveTab={setActiveTab} actions={[profileAction]} />
+        <section className={panelClass}>
+          <h2 className="font-semibold">{currentUser?.emailVerifiedAt && 'Email verified. '}Enrollment pending.</h2>
+          <p className="mt-1 text-sm">Contact the school office to link your account to your class and student record.</p>
+        </section>
+      </div>
+    );
+  }
   const latestGrade = latestMark && latestAssessment
     ? calculateGrade(latestMark.obtainedMarks, latestAssessment.maxMarks)
     : null;
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <DashboardHeader
-        role="Student"
-        name={currentUser?.fullName || ''}
-        schoolName={state.schoolSettings.name}
-        subtitle={`${classInfo?.name || 'Class not assigned'} · ${section?.name || 'Section not assigned'}`}
-      />
-      {profile && <TodaySchedule open={()=>setActiveTab('timetable')}/>}
-      {!profile && currentUser?.emailVerifiedAt && (
-        <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
-          <h2 className="font-semibold">Email verified. Enrollment pending.</h2>
-          <p className="mt-1">Contact the school office to link your account to your class and student record.</p>
-        </section>
-      )}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="My Class" value={classInfo?.name || '—'} detail={section?.name || 'Section not assigned'} icon={GraduationCap} />
-        <MetricCard label="Attendance" value={`${attendanceStats.percentage}%`} detail={`${attendanceStats.present} present · ${attendanceStats.absent} absent`} icon={CalendarCheck} />
-        <MetricCard label="Latest Published Result" value={latestGrade ? `${latestGrade.percentage}% · ${latestGrade.grade}` : '—'} detail={latestAssessment?.title || 'No result published yet'} icon={Award} />
-        <MetricCard label="Pending Assignments" value={pendingAssignments.length} detail="Due work to complete" icon={ClipboardList} />
+      <DashboardHeader setActiveTab={setActiveTab} actions={quickActions} />
+      <div className={metricsClass}>
+        <MetricCard label="My Class" value={classInfo?.name || '—'} detail={section ? `Section ${section.name}` : 'Section not assigned'} icon={GraduationCap} />
+        <MetricCard label="Attendance" value={attendanceStats.totalDays ? `${attendanceStats.percentage}%` : '—'} detail={attendanceStats.totalDays ? `${countLabel(attendanceStats.totalDays, 'day')} recorded` : 'No records yet'} icon={CalendarCheck} />
+        <MetricCard label="Latest Result" value={latestGrade ? `${latestGrade.percentage}% · ${latestGrade.grade}` : '—'} detail={latestAssessment?.title || 'No result published yet'} icon={Award} />
+        <MetricCard label="Pending Assignments" value={pendingAssignments.length} icon={ClipboardList} />
       </div>
+      <TodaySchedule open={() => setActiveTab('timetable')} />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section className={panelClass}>
           <SectionHeading title="My Academic Performance" onViewAll={() => setActiveTab('results')} />
@@ -461,11 +467,6 @@ export const StudentDashboard: React.FC<DashboardProps> = ({ setActiveTab }) => 
           </div>
         </section>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setActiveTab('assignments')} className="rounded-xl bg-[#1e5b48] px-4 py-2.5 text-xs font-semibold text-white">View Assignments</button>
-        <button type="button" onClick={() => setActiveTab('results')} className="rounded-xl border border-[#E2E8F0] px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">View Results</button>
-        <button type="button" onClick={() => setActiveTab('profile')} className="rounded-xl border border-[#E2E8F0] px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">My Profile</button>
-      </div>
     </div>
   );
 };
@@ -502,7 +503,6 @@ export const AccountProfile: React.FC = () => {
   return (
     <section className={`${panelClass} max-w-3xl`}>
       <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Profile</h2>
-      <p className="mt-1 text-xs text-slate-500">Your account and school profile information.</p>
       <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {details.map(([label, value]) => (
           <div key={label} className="rounded-xl bg-[#F6F8FC] p-3 dark:bg-slate-800/60">

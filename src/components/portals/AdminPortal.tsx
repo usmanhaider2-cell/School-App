@@ -1,3 +1,5 @@
+import { useSheet } from '../ui/useSheet.tsx';
+import { attendanceVersion } from '../../utils/editVersion.ts';
 import { assignmentTime } from '../../utils/timetable.ts';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
@@ -66,7 +68,7 @@ const adminSubTabMemory: {
 const SchoolDocuments = React.lazy(() => import('./SchoolDocuments.tsx'));
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTab, selectedStudentId, setSelectedStudentId }) => {
-  const { state, currentUser, mutate, exportCSV, addToast } = useERP();
+  const { state, currentUser, mutate, exportCSV, addToast, isMutating } = useERP();
   const userIndex = useMemo(() => new Map(state.users.map(u => [u.id, u])), [state.users]);
 
   // Sub-tab states for primary modules
@@ -119,6 +121,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
 
   // Edit Student / Teacher Modal State
+  const [editVersion, setEditVersion] = useState('');
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editFullName, setEditFullName] = useState('');
   const [editPhone, setEditPhone] = useState('');
@@ -204,9 +207,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
 
   const targetSectionIdForMark =
     attSectionFilter === 'ALL' ? state.sections[0]?.id || '' : attSectionFilter;
+  const registerSheet = useSheet(JSON.stringify([targetSectionIdForMark, attDate]),
+    React.useMemo(() => attendanceVersion(state, targetSectionIdForMark, attDate),
+      [targetSectionIdForMark, attDate, state.studentProfiles, state.attendanceRecords]));
+  const correctionSection = state.studentProfiles.find(p => p.userId === amendStudentId)?.sectionId ?? '';
+  const correction = useSheet(JSON.stringify([amendStudentId, amendDate]),
+    React.useMemo(() => attendanceVersion(state, correctionSection, amendDate),
+      [correctionSection, amendDate, state.studentProfiles, state.attendanceRecords]));
   // Live updates to other sections must not clear this in-progress sheet.
   const sheetSnapshot = React.useRef('');
   useEffect(() => {
+    if (registerSheet.dirty) return;
     const enrolled = state.studentProfiles.filter(
       (sp) => sp.sectionId === targetSectionIdForMark
     );
@@ -228,7 +239,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
     sheetSnapshot.current = snapshot;
     setAdminAttDraft(nextDraft);
     setAdminAttSavedBanner(false);
-  }, [targetSectionIdForMark, attDate, state.attendanceRecords, state.studentProfiles]);
+  }, [targetSectionIdForMark, attDate, state.attendanceRecords, state.studentProfiles, registerSheet.dirty]);
 
   // Finance Challan & Payment forms
   const [challanTargetMode, setChallanTargetMode] = useState<'student' | 'class'>('student');
@@ -264,6 +275,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
   const openEditModalForUser = (uid: string) => {
     const u = state.users.find((usr) => usr.id === uid);
     if (!u) return;
+    setEditVersion(u.updatedAt);
     setEditingUserId(uid);
     setEditFullName(u.fullName);
     setEditPhone(u.phone || '');
@@ -346,6 +358,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 'UPDATE_STUDENT_PROFILE',
                 {
                   studentId: targetUser.id,
+                  expectedAt: editVersion,
                   updates: {
                     fullName: editFullName,
                     phone: editPhone,
@@ -362,6 +375,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 'UPDATE_TEACHER_PROFILE',
                 {
                   teacherId: targetUser.id,
+                  expectedAt: editVersion,
                   updates: {
                     fullName: editFullName,
                     phone: editPhone,
@@ -3041,7 +3055,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
           const roster = state.studentProfiles.filter((sp) => sp.sectionId === activeSecId);
 
           return (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-hidden">
+            <fieldset disabled={isMutating} className="min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 overflow-hidden">
+              {registerSheet.warning}
               <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex flex-wrap items-center gap-3">
                   <div>
@@ -3049,6 +3064,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     <select
                       value={activeSecId}
                       onChange={(e) => {
+                        registerSheet.clear();
                         setAttSectionFilter(e.target.value);
                         setAdminAttSavedBanner(false);
                       }}
@@ -3070,6 +3086,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                       type="date"
                       value={attDate}
                       onChange={(e) => {
+                        registerSheet.clear();
                         setAttDate(e.target.value);
                         setAdminAttSavedBanner(false);
                       }}
@@ -3095,6 +3112,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                           remarks: adminAttDraft[sp.userId]?.remarks || '',
                         };
                       });
+                      registerSheet.edit();
                       setAdminAttDraft((prev) => ({ ...prev, ...next }));
                       setAdminAttSavedBanner(false);
                     }}
@@ -3127,11 +3145,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                           sectionId: activeSec.id,
                           date: attDate,
                           sessionState: 'Saved',
+                          expected: registerSheet.expected(),
                           entries,
                         },
                         `Attendance saved for ${activeCls?.name} (${activeSec.name})`
                       );
-                      if (res.ok) setAdminAttSavedBanner(true);
+                      if (res.ok) { registerSheet.clear(); setAdminAttSavedBanner(true); }
                     }}
                     className="px-4 py-2 rounded-xl bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold cursor-pointer"
                   >
@@ -3183,6 +3202,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                                   key={st}
                                   type="button"
                                   onClick={() => {
+                                    registerSheet.edit();
                                     setAdminAttDraft((prev) => ({
                                       ...prev,
                                       [sp.userId]: { status: st, remarks: currentRemarks },
@@ -3212,6 +3232,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                             type="text"
                             value={currentRemarks}
                             onChange={(e) => {
+                              registerSheet.edit();
                               setAdminAttDraft((prev) => ({
                                 ...prev,
                                 [sp.userId]: { status: currentStatus, remarks: e.target.value },
@@ -3227,7 +3248,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   })}
                 </tbody>
               </table>
-            </div>
+            </fieldset>
           );
         })()}
 
@@ -3352,7 +3373,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <label className="block font-medium mb-1">Student</label>
                 <select
                   value={amendStudentId}
-                  onChange={(e) => setAmendStudentId(e.target.value)}
+                  onChange={(e) => { correction.clear(); setAmendReason(''); setAmendStudentId(e.target.value); }}
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 >
                   {state.studentProfiles.map((sp) => {
@@ -3371,7 +3392,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   <input
                     type="date"
                     value={amendDate}
-                    onChange={(e) => setAmendDate(e.target.value)}
+                    onChange={(e) => { correction.clear(); setAmendReason(''); setAmendDate(e.target.value); }}
                     className="w-full px-3 py-2 font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                   />
                 </div>
@@ -3379,7 +3400,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                   <label className="block font-medium mb-1">Amended Status</label>
                   <select
                     value={amendNewStatus}
-                    onChange={(e) => setAmendNewStatus(e.target.value as AttendanceStatus)}
+                    onChange={(e) => { correction.edit(); setAmendNewStatus(e.target.value as AttendanceStatus); }}
                     className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                   >
                     <option value="Present">Present</option>
@@ -3394,21 +3415,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                 <input
                   type="text"
                   value={amendReason}
-                  onChange={(e) => setAmendReason(e.target.value)}
+                  onChange={(e) => { correction.edit(); setAmendReason(e.target.value); }}
                   placeholder="e.g. Verified medical certificate submitted to Registrar"
                   className="w-full px-3 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
                 />
               </div>
-              <button
-                onClick={() => {
+              {correction.warning}
+              <button disabled={isMutating}
+                onClick={async () => {
                   const sp = state.studentProfiles.find((p) => p.userId === amendStudentId);
                   if (!sp) return;
-                  mutate(
+                  const result = await mutate(
                     'SAVE_ATTENDANCE_BATCH',
                     {
                       classId: sp.classId,
                       sectionId: sp.sectionId,
                       date: amendDate,
+                      expected: correction.expected(),
                       sessionState: 'Finalized',
                       entries: [
                         {
@@ -3421,6 +3444,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ activeTab, setActiveTa
                     },
                     'Attendance Record Updated'
                   );
+                  if (result.ok) { correction.clear(); setAmendReason(''); }
                 }}
                 className="w-full py-2.5 bg-[#1e5b48] hover:bg-[#174a3b] text-white font-semibold rounded-xl cursor-pointer"
               >

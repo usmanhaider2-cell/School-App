@@ -1,3 +1,5 @@
+import { useSheet } from '../ui/useSheet.tsx';
+import { attendanceVersion, marksVersion } from '../../utils/editVersion.ts';
 import { assignmentTime } from '../../utils/timetable.ts';
 import { activePeriod } from '../../utils/academicCalendar.ts';
 import { attendanceRegister } from '../../utils/attendanceRegister.ts';
@@ -94,9 +96,21 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
   const activeAssessment =
     myAssessments.find((a) => a.id === selectedAssessmentId) || myAssessments[0];
 
+  const attendance = useSheet(JSON.stringify([selectedSectionId, attDate]),
+    useMemo(() => attendanceVersion(state, selectedSectionId, attDate),
+      [selectedSectionId, attDate, state.studentProfiles, state.attendanceRecords]));
+  const examId = activeAssessment?.id ?? '';
+  const scores = useSheet(examId, useMemo(() => marksVersion(state, examId),
+    [examId, state.studentProfiles, state.assessments, state.studentMarks]));
+  const editScores = (next: typeof marksSheet) => {
+    scores.edit();
+    setMarksSavedBanner(null);
+    setMarksSheet(next);
+  };
   // Live updates to other sections must not clear this in-progress sheet.
   const sheetSnapshot = React.useRef('');
   useEffect(() => {
+    if (scores.dirty) return;
     if (!activeAssessment) { sheetSnapshot.current = ''; return; }
     const students = state.studentProfiles.filter(
       (sp) =>
@@ -120,7 +134,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     if (sheetSnapshot.current === snapshot) return;
     sheetSnapshot.current = snapshot;
     setMarksSheet(nextMarks);
-  }, [activeAssessment?.id, state.studentMarks, state.studentProfiles]);
+  }, [activeAssessment?.id, state.studentMarks, state.studentProfiles, scores.dirty]);
 
   // Student Evaluation State
   const [evalStudentId, setEvalStudentId] = useState(
@@ -770,6 +784,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     const entry = (id: string) => attEdits[id] ?? register.rows.get(id) ?? { status: 'Present' as const, remarks: '' };
     const switchRegister = (change: () => void) => {
       if (hasUnsavedAttendance && !window.confirm('Discard unsaved attendance changes?')) return;
+      attendance.clear();
       setAttEdits({});
       setAttendanceError('');
       change();
@@ -783,6 +798,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           remarks: entry(sp.userId).remarks,
         };
       });
+      attendance.edit();
       setAttEdits(next);
       setAttendanceError('');
     };
@@ -801,12 +817,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
           classId: activeSec.classId,
           sectionId: activeSec.id,
           date: attDate,
+          expected: attendance.expected(),
           sessionState,
           entries,
         },
         `Attendance ${sessionState} for ${attDate}`
       );
       if (res.ok) {
+        attendance.clear();
         setAttEdits({});
       } else {
         setAttendanceError(res.error || 'Attendance could not be saved.');
@@ -827,6 +845,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
 
     return (
       <fieldset disabled={isMutating} aria-busy={isMutating} className="min-w-0 space-y-5">
+        {attendance.warning}
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -908,6 +927,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                             type="button"
                             aria-pressed={current.status === st}
                             onClick={() => {
+                              attendance.edit();
                               setAttEdits({
                                 ...attEdits,
                                 [sp.userId]: { ...current, status: st },
@@ -930,6 +950,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                         type="text"
                         value={current.remarks}
                         onChange={(e) => {
+                          attendance.edit();
                           setAttEdits({
                             ...attEdits,
                             [sp.userId]: { ...current, remarks: e.target.value },
@@ -1130,6 +1151,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                   </span>
                   <button
                     onClick={() => {
+                      if (scores.dirty && examId !== ass.id) {
+                        if (!window.confirm('Discard unsaved marks?')) return;
+                        scores.clear();
+                      }
                       setSelectedAssessmentId(ass.id);
                       setActiveTab('marks');
                     }}
@@ -1175,12 +1200,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
         'SAVE_ASSESSMENT_MARKS',
         {
           assessmentId: activeAssessment.id,
+          expected: scores.expected(),
           marksEntries,
           publishResults,
         },
         publishResults ? 'Marks Published to Students' : 'Draft Marks Saved'
       );
       if (res.ok) {
+        scores.clear();
         setMarksSavedBanner(
           publishResults
             ? 'Marks published directly to students.'
@@ -1190,7 +1217,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
     };
 
     return (
-      <div className="space-y-5">
+      <fieldset disabled={isMutating} className="min-w-0 space-y-5">
+        {scores.warning}
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-[#E2E8F0] dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1206,6 +1234,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             <select
               value={activeAssessment?.id || ''}
               onChange={(e) => {
+                if (scores.dirty && !window.confirm('Discard unsaved marks?')) return;
+                scores.clear();
                 setSelectedAssessmentId(e.target.value);
                 setMarksSavedBanner(null);
               }}
@@ -1264,7 +1294,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           step={state.schoolSettings.allowDecimalMarks ? '0.5' : '1'}
                           value={row.obtainedMarks}
                           onChange={(e) =>
-                            setMarksSheet({
+                            editScores({
                               ...marksSheet,
                               [sp.userId]: { ...row, obtainedMarks: e.target.value },
                             })
@@ -1284,7 +1314,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           type="text"
                           value={row.teacherRemarks}
                           onChange={(e) =>
-                            setMarksSheet({
+                            editScores({
                               ...marksSheet,
                               [sp.userId]: { ...row, teacherRemarks: e.target.value },
                             })
@@ -1298,7 +1328,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
                           type="checkbox"
                           checked={row.remarksVisibleToStudent}
                           onChange={(e) =>
-                            setMarksSheet({
+                            editScores({
                               ...marksSheet,
                               [sp.userId]: {
                                 ...row,
@@ -1345,7 +1375,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ activeTab, setActi
             </div>
           </div>
         )}
-      </div>
+      </fieldset>
     );
   }
 

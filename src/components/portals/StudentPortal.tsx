@@ -56,6 +56,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
   const [showReportCard, setShowReportCard] = useState(false);
 
   // Approved Profile Contact Update State
+  const [contactVersion, setContactVersion] = useState(currentUser?.updatedAt);
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [address, setAddress] = useState(myProfile?.address || '');
   const [guardianPhone, setGuardianPhone] = useState(myProfile?.guardianPhone || '');
@@ -328,11 +329,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ activeTab, setActi
         'UPDATE_STUDENT_PROFILE',
         {
           studentId: currentUser.id,
+          expectedAt: contactVersion,
           updates: { phone, address, guardianPhone, guardianEmail },
         },
         'Contact Information Updated'
       );
-      if (res.ok) setContactSaved(true);
+      if (res.ok) {
+        setContactVersion(res.savedAt);
+        setContactSaved(true);
+      }
     };
 
     return (
