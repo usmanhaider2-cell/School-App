@@ -1,3 +1,5 @@
+import { ReviewError, StudentApproval, studentDigest } from './src/server/studentApproval.ts';
+import { RequestBudget } from './src/server/httpSafety.ts';
 import { LiveSync } from './src/server/liveSync.ts';
 import { changeTimetable, visibleTimetables, TimetableError } from './src/server/timetable.ts';
 import { programme } from './src/utils/timetable.ts';
@@ -96,6 +98,7 @@ function canRequestMail(ip: string, email: string, action: string): boolean {
     if (limit.expiresAt <= now) mailLimits.delete(key);
   }
   const rules = [
+    ...(action === 'signup' ? [{ key: 'signup-ip:' + ip, max: 8, ttl: 15 * 60 * 1000 }] : []),
     { key: `ip:${ip}`, max: 30, ttl: 15 * 60 * 1000 },
     { key: `${action}:${email}`, max: 1, ttl: 60 * 1000 },
   ];
@@ -707,6 +710,50 @@ async function startServer() {
     });
     next();
   });
+  const requests = new StudentApproval(DEMO_MODE ? demoStorage : undefined, getDatabasePool);
+  const signupBudget = new RequestBudget();
+  // Expiry is enforced in the transaction even if the housekeeping job has not run.
+  const cleanupRequests = DEMO_MODE ? undefined : setInterval(async () => {
+    try {
+      await getDatabasePool().query('DELETE FROM public.student_signup_requests WHERE expires_at <= now()');
+    } catch { console.error('Could not clear expired student requests.'); }
+  }, 3600000).unref();
+  const reviewFailure = (res: Response, error: unknown) => {
+    if (error instanceof ReviewError) return res.status(error.status).json({ error: error.message });
+    console.error('Student request failed. Check the student approval migration and database connection.');
+    return res.status(503).json({ error: 'Student requests are temporarily unavailable. Contact the school office.' });
+  };
+
+  app.post('/api/auth/signup/complete', async (req, res) => {
+    if (!signupBudget.allow('verify:' + req.ip, 15)) return res.status(429).json({error: 'Please retry in a minute.'});
+    try {
+      await requests.submit(req.body);
+      return res.status(202).json({ pending: true });
+    } catch (error) { return reviewFailure(res, error); }
+  });
+
+  app.all('/api/student-requests', checkSession, async (req: AuthedRequest, res) => {
+    const session: SessionRecord = res.locals.session;
+    if (session.role !== 'Admin') return res.status(403).json({error: 'Administrator access required.'});
+    const actor = { id: session.userId, sessionHash: tokenDigest(req.sessionToken!) };
+    try {
+      if (req.method === 'GET') return res.json({ requests: await requests.list(actor) });
+      if (req.method !== 'POST') return res.sendStatus(405);
+      if (!signupBudget.allow('review:' + actor.id, 60)) return res.status(429).json({error: 'Please retry in a minute.'});
+      const { id, decision } = req.body;
+      const email = await requests.decide(actor, id, decision);
+      live.changed();
+      res.json({ ok: true });
+      if (!DEMO_MODE) {
+        const message = decision === 'approve'
+          ? 'Your student account is approved. You can now sign in with your chosen username and password. Class placement is a separate step.'
+          : 'The school did not approve your student account request. Contact the school office for help.';
+        void sendSchoolEmail(email, 'Hussain High School student access request', message)
+          .catch(() => console.error('Could not send the student review notification.'));
+      }
+    } catch (error) { return reviewFailure(res, error); }
+  });
+
   // Public mail requests use only the matching address. Do not hold the school
   // request queue (or load the entire ERP) while the mail provider responds.
   app.post(['/api/auth/signup', '/api/auth/forgot-password'], async (req, res) => {
@@ -725,10 +772,10 @@ async function startServer() {
     try {
       if (signup) {
         const token = crypto.randomBytes(32).toString('hex');
-        const digest = tokenDigest(token);
+        const digest = studentDigest(token);
         page!.hash = new URLSearchParams({ verify: token }).toString();
         if (DEMO_MODE) {
-          if (currentStorage().erp.users.some(u => u.email.toLowerCase() === email)) return accepted();
+          if (requests.blocked(email) || currentStorage().erp.users.some(u => u.email.toLowerCase() === email)) return accepted();
           currentStorage().signupLinks = clearLinks(currentStorage().signupLinks ?? {});
           currentStorage().signupLinks![digest] = { email, expiresAt: Date.now() + SIGNUP_LINK_TTL };
           return res.status(202).json({ ok: true, demoLink: page!.href });
@@ -738,11 +785,12 @@ async function startServer() {
            INSERT INTO public.signup_verifications (token_hash, email, expires_at)
            SELECT $1, $2, NOW() + INTERVAL '30 minutes'
            WHERE NOT EXISTS (SELECT 1 FROM public.users WHERE LOWER(email) = $2)
+             AND NOT EXISTS (SELECT FROM public.student_signup_requests WHERE email=$2 AND expires_at>now())
            RETURNING token_hash`, [digest, email]);
         accepted();
         if (result.rows.length) {
           await sendSchoolEmail(email, 'Verify your Hussain High School portal email',
-            `Open this link within 30 minutes to create your student account.\n\n${page!.href}\n\nIf you did not request an account, ignore this email.`);
+            `Open this link within 30 minutes to verify your email and request student access. Your school must approve the request before you can sign in.\n\n${page!.href}\n\nIf you did not request an account, ignore this email.`);
         }
         return;
       }
@@ -853,10 +901,9 @@ async function startServer() {
     const path = req.path.toLowerCase().replace(/\/$/, '');
     if (req.method === 'POST') {
       if (['/auth/change-password', '/mutate'].includes(path)) return checkSession(req, res, next);
-      if (['/auth/signup/complete','/auth/confirm-invitation','/auth/reset-password'].includes(path)) {
+      if (['/auth/confirm-invitation','/auth/reset-password'].includes(path)) {
         const { token, resetToken, email } = req.body;
-        const valid = path === '/auth/signup/complete' ? typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)
-          : path === '/auth/confirm-invitation' ? typeof token === 'string' && /^(Student|Teacher|Admin)\.[a-f0-9]{64}\.[a-f0-9]{64}$/.test(token)
+        const valid = path === '/auth/confirm-invitation' ? typeof token === 'string' && /^(Student|Teacher|Admin)\.[a-f0-9]{64}\.[a-f0-9]{64}$/.test(token)
           : normalizeEmail(email) && typeof resetToken === 'string' && /^[a-f0-9]{32}$/.test(resetToken);
         if (!valid) return res.status(400).json({ error: 'Check the email address and use the latest link or code.' });
         return next();
@@ -936,60 +983,6 @@ async function startServer() {
     } catch {
       return res.status(503).json({ error: 'Could not confirm your email. Please try again.' });
     }
-  });
-
-  app.post('/api/auth/signup/complete', async (req: Request, res: Response) => {
-    const { token, fullName, username, password, confirmPassword } = req.body || {};
-    const digest = typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? tokenDigest(token) : '';
-    const pending = currentStorage().signupLinks?.[digest];
-    if (!pending || !(pending.expiresAt > Date.now())) {
-      return res.status(400).json({ error: 'This verification link is invalid, expired, or already used. Request a new link or sign in.' });
-    }
-    if (typeof fullName !== 'string' || !fullName.trim() || fullName.trim().length > 100) {
-      return res.status(400).json({ error: 'Enter your full name using up to 100 characters.' });
-    }
-    if (typeof username !== 'string' || !/^[a-zA-Z0-9._-]{3,32}$/.test(username.trim())) {
-      return res.status(400).json({ error: 'Username must be 3–32 characters and contain only letters, numbers, dots, underscores, or hyphens.' });
-    }
-    if (typeof password !== 'string' || password.length > 128 || !passwordMeetsRequirements(password)) {
-      return res.status(400).json({ error: 'Use 8–128 characters with an uppercase letter, a lowercase letter, and a number.' });
-    }
-    if (password !== confirmPassword) {
-      return res.status(400).json({ error: 'Passwords do not match.' });
-    }
-    if (currentStorage().erp.users.some((user) => user.email.toLowerCase() === pending.email)) {
-      return res.status(409).json({ error: 'An account already exists for this email. Please sign in.' });
-    }
-    const cleanUsername = username.trim().toLowerCase();
-    if (currentStorage().erp.users.some((user) => user.username.toLowerCase() === cleanUsername)) {
-      return res.status(409).json({ error: 'That username is already in use.' });
-    }
-
-    const now = new Date().toISOString();
-    const user: User = {
-      id: `usr-std-${crypto.randomBytes(8).toString('hex')}`,
-      fullName: fullName.trim(),
-      email: pending.email,
-      emailVerifiedAt: now,
-      username: username.trim(),
-      role: 'Student',
-      status: 'Active',
-      phone: '',
-      lastLoginAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const credentials = { ...currentStorage().credentials, [user.id]: createCredential(user.id, password) };
-    const erp = { ...currentStorage().erp, users: [...currentStorage().erp.users, user] };
-    const signupLinks = clearLinks(currentStorage().signupLinks ?? {}, pending.email);
-    try {
-      await persistDatabase({ erp, credentials, signupLinks });
-    } catch {
-      return res.status(503).json({ error: 'We could not save your account. Please try again.' });
-    }
-    Object.assign(currentStorage(), { erp, credentials, signupLinks });
-    live.changed();
-    return res.status(201).json({ identifier: user.username });
   });
 
   app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
@@ -1185,6 +1178,10 @@ async function startServer() {
               return res.status(400).json({
                 error: 'Admission number, class, section, date of birth, gender, guardian name, and guardian phone are required for students.',
               });
+            }
+            if (typeof studentDetails.admissionNo !== 'string' || !studentDetails.admissionNo.trim() ||
+                !(await requests.matchesEnrollment(verifiedStudent?.id, studentDetails.admissionNo))) {
+              return res.status(409).json({error: 'Use the admission number and email approved together by the school.'});
             }
             const section = erp.sections.find((item) => item.id === studentDetails.sectionId);
             if (
@@ -2703,6 +2700,7 @@ async function startServer() {
   });
   const shutdown = () => {
     draining = true;
+    clearInterval(cleanupRequests);
     live.close();
     server.close(() => {
       void closeDatabasePool();

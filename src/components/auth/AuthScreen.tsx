@@ -54,6 +54,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<Role | ''>('');
   const [fullName, setFullName] = useState('');
+  const [admissionNo, setAdmissionNo] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [demoLink, setDemoLink] = useState('');
   const [signupUsername, setSignupUsername] = useState('');
@@ -104,7 +105,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(complete
-          ? { token: verificationToken, fullName, username: signupUsername, password: signupPassword, confirmPassword: signupConfirmPassword }
+          ? { token: verificationToken, fullName, admissionNo, username: signupUsername, password: signupPassword, confirmPassword: signupConfirmPassword }
           : { email: signupEmail }),
       });
       const data = await response.json();
@@ -114,12 +115,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
       }
       if (complete) {
         window.history.replaceState(null, '', '/portal');
-        setIdentifier(data.identifier);
+        setIdentifier(signupUsername);
         setPassword('');
         setSignupPassword('');
         setSignupConfirmPassword('');
         setSelectedRole('Student');
-        setSuccessMsg('Your email is verified and your student account is ready. Sign in to continue.');
+        setSuccessMsg('Email verified. Your request is awaiting school approval. You can sign in only after approval. Contact the school office if you have not heard back within seven days.');
         setMode('login');
       } else {
         setDemoLink(data.demoLink || '');
@@ -414,11 +415,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
             <form onSubmit={(event) => submitRegistration(event, false)} className="space-y-5">
               <div className="portal-mail-icon"><Mail size={24} aria-hidden="true" /></div>
               <div>
-                <h2 className="portal-form-title">{mode === 'sent' ? 'Check your inbox' : 'Create a student account'}</h2>
+                <h2 className="portal-form-title">{mode === 'sent' ? 'Check your inbox' : 'Request student access'}</h2>
                 <p className="portal-form-intro">
                   {mode === 'sent'
                     ? <>If the address is eligible, a verification link will arrive at <strong>{signupEmail}</strong>. The link is valid for 30 minutes.</>
-                    : 'Enter your email to receive a link. You’ll choose your username and password after opening it.'}
+                    : 'Use the email on your school record. You will need your admission number and school approval.'}
                 </p>
               </div>
               {mode === 'signup' && (
@@ -448,13 +449,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
             <form onSubmit={(event) => submitRegistration(event, true)} className="space-y-5">
               <div className="portal-mail-icon"><ShieldCheck size={24} aria-hidden="true" /></div>
               <div>
-                <h2 className="portal-form-title">Set up your account</h2>
-                <p className="portal-form-intro">Choose the details you’ll use to sign in to the student portal.</p>
+                <h2 className="portal-form-title">Request student access</h2>
+                <p className="portal-form-intro">The school will check these details before allowing you to sign in.</p>
               </div>
               <label className="portal-field">
                 Full name
                 <input type="text" autoComplete="name" required maxLength={100} value={fullName}
                   onChange={(event) => setFullName(event.target.value)} />
+              </label>
+              <label className="portal-field">
+                Admission number
+                <input type="text" required maxLength={50} value={admissionNo} autoComplete="off"
+                  onChange={(event) => setAdmissionNo(event.target.value)} />
               </label>
               <label className="portal-field">
                 Username
@@ -476,7 +482,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onBackToHome, verificati
               </div>
               <p id="signup-password-help" className="portal-form-hint">Use at least 8 characters with an uppercase letter, a lowercase letter, and a number.</p>
               <button type="submit" className="portal-submit" disabled={submitting}>
-                {submitting ? 'Creating account…' : 'Verify email and create account'} <ArrowRight size={16} />
+                {submitting ? 'Submitting…' : 'Verify email and request approval'} <ArrowRight size={16} />
               </button>
               <button type="button" disabled={submitting} className="portal-text-action"
                 onClick={() => { window.history.replaceState(null, '', '/portal'); setError(null); setMode('signup'); }}>Request a new link</button>

@@ -526,7 +526,21 @@ export async function persistPostgresStorage(
            AND c.reset_expires_at > clock_timestamp() FOR UPDATE OF u, c`, [reset.userId, reset.email]);
       if (!valid.rows.length) throw new RecordConflict();
     }
-    for (const batch of batches) await writeBatch(client, batch, versions);
+    for (const batch of batches) {
+      // Approval and enrollment share the school lock. An approval on a
+      // second server can occur after the initial form validation.
+      if (original && batch.table === 'student_profiles' && batch.kind === 'insert') {
+        const conflict = await client.query(
+          `SELECT 1 FROM public.student_signup_admissions a
+           JOIN jsonb_to_recordset($1::jsonb) AS candidate(user_id text, admission_no text)
+             ON a.user_id=candidate.user_id OR lower(a.admission_no)=lower(candidate.admission_no)
+           WHERE a.user_id<>candidate.user_id OR lower(a.admission_no)<>lower(candidate.admission_no)
+           LIMIT 1`, [JSON.stringify(batch.rows.map(({user_id, admission_no}) => ({user_id, admission_no})))]
+        );
+        if (conflict.rows.length) throw new RecordConflict();
+      }
+      await writeBatch(client, batch, versions);
+    }
     if (reset && 'keepTokenHash' in reset && reset.keepTokenHash) {
       await client.query('DELETE FROM public.sessions WHERE user_id = $1 AND token_hash <> $2',
         [reset.userId, reset.keepTokenHash]);

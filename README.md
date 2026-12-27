@@ -50,9 +50,43 @@ the portal with signup verification, password recovery and sessions.
    out of Git and browser environment variables. Email delivery providers
    receive the destination address and message, including the one-time link.
 
-Students select **Create an account** and open the verification link within
-30 minutes to finish signup. Enrollment is a separate school action.
-An administrator can enroll a verified student using the same email.
+### Student signup approval
+
+For an existing school, stop **all** old School servers first. Take a backup
+and run only `database/student-approval.sql` once in the Supabase SQL editor.
+The migration adds two server-only tables with RLS and no browser grants.
+If you use a dedicated backend role, give it the required access to those
+tables, following the existing school database policy. Update every laptop
+and deployment before resuming School mode. Old versions can still activate
+accounts without review. Request fresh signup links after upgrading.
+For a new installation the tables are included in `database/schema.sql`.
+Demo mode keeps requests in memory and simulates delivery locally.
+
+1. Select **Create an account**. Open the email link within 30 minutes.
+   Enter the student's name, admission number, username and password.
+   Submitting verifies inbox access and queues a request for seven days.
+   There is no student login or password recovery until approval.
+2. A full-access administrator opens **User Accounts → Student signup requests**.
+   Refresh the list or wait up to 30 seconds. Independently check the name,
+   admission number and email against trusted school records. If the email
+   is missing or different, verify with a guardian via an existing school
+   contact before approving. Email ownership alone cannot establish identity.
+3. **Approve** grants Student access only and reserves that admission number.
+   Enrollment is a separate step under **Add Student** using the same email
+   and number. Pending applications do not reserve numbers. **Reject** clears
+   the pending credentials and places a 24-hour hold on that address.
+   Decisions are audited and trigger a best-effort email after the transaction.
+   A mail outage does not undo a decision.
+
+The verification link is single-use. The private inbox stores a salted
+scrypt hash while waiting. Expired records cannot be used and are purged
+hourly while the server runs or on subsequent submissions. The inbox is
+limited to 500 pending and cooldown rows. Signup mail requests are limited
+to eight per IP per 15 minutes per server and one per address per minute.
+Configure trusted proxy hops correctly and monitor shared campus IPs.
+Separate instances need a shared edge limit for deployment-wide throttling.
+Review previously active accounts separately. They are not retroactively
+disabled. The existing staff invitation process still applies.
 
 For new accounts under **User Accounts**, choose the role and enter the
 email, then select **Send verification link**. The recipient must open

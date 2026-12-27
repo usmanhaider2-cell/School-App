@@ -11,7 +11,11 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'warning' | 'info';
 }
 
+export interface StudentRequest {
+  id: string; fullName: string; email: string; username: string; admissionNo: string; verifiedAt: string;
+}
 interface ERPContextValue {
+  studentRequests: (review?: {id: string; decision: 'approve' | 'reject'}) => Promise<StudentRequest[]>;
   currentUser: User | null;
   demoMode: boolean;
   state: ERPDatabaseState;
@@ -337,6 +341,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const studentRequests = useCallback<ERPContextValue['studentRequests']>(async review => {
+    if (!token) throw new Error('Sign in to review requests.');
+    const response = await portalFetch('/api/student-requests', {
+      method: review ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: review && JSON.stringify(review),
+    });
+    const data = await response.json();
+    if (sessionStorage.getItem(TOKEN_STORAGE_KEY) !== token) throw new Error('Session changed.');
+    if (!response.ok) throw new Error(data.error || 'Please refresh the request list.');
+    return data.requests ?? [];
+  }, [token]);
+
   const exportCSV = useCallback(
     (filename: string, headers: string[], rows: (string | number)[][]) => {
       const escapeCell = csvCell;
@@ -388,6 +405,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         confirmPasswordReset,
         changePassword,
         mutate,
+        studentRequests,
         exportCSV,
         clearSessionExpired,
       }}
